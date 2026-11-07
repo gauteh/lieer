@@ -27,7 +27,31 @@ While Lieer has been used to successfully synchronize millions of messages and t
 
 ## Installation
 
-After cloning the repository Lieer can be installed through pip by using the command ```pip install .```
+Install Lieer and its dependencies with pip.
+From PyPI:
+
+```sh
+pip install lieer
+```
+
+Or, after cloning the repository, from the repository root:
+
+```sh
+pip install .
+```
+
+This installs the `gmi` command.
+
+For development, use an editable install with the dev dependencies (requires pip 25.1 or newer):
+
+```sh
+pip install -e . --group dev
+```
+
+Alternatively, to install the exact dependency versions pinned in `uv.lock` (as CI does), use [uv](https://docs.astral.sh/uv/) by running `uv sync` in the repository root.
+This creates a virtual environment in `.venv` that includes the dev dependencies;
+run Lieer with `uv run gmi` or activate the environment (`source .venv/bin/activate`) to use `gmi` directly.
+
 # Usage
 
 This assumes your root mail folder is in `~/.mail` and that this folder is _already_ set up with notmuch.
