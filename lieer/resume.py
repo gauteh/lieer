@@ -15,6 +15,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+from __future__ import annotations
+
 import json
 import os
 import tempfile
@@ -25,7 +27,7 @@ class ResumePull:
     version = None
     VERSION = 1
 
-    meta_fetched = None
+    meta_fetched: list[str]
 
     @staticmethod
     def load(resume_file):

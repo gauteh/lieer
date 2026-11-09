@@ -38,3 +38,6 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["lieer"]
+
+[tool.ty.src]
+exclude = ["tests"]
