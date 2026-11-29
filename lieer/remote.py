@@ -21,6 +21,7 @@ import time
 
 import googleapiclient
 from apiclient import discovery
+from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
@@ -531,7 +532,19 @@ class Remote:
                 and (credentials.expired or not credentials.token)
                 and credentials.refresh_token
             ):
-                credentials.refresh(Request())
+                try:
+                    credentials.refresh(Request())
+                except RefreshError as e:
+                    if "deleted_client" not in str(e):
+                        raise
+                    raise Remote.GenericException(
+                        "error: the OAuth 2 client these credentials were issued "
+                        "for has been deleted. This is expected if this repository "
+                        "was authorized with the default client that older versions "
+                        "of lieer shipped with. Create your own OAuth 2 client and "
+                        "re-authorize with 'gmi auth -f -c client_secret.json', see: "
+                        "https://github.com/gauteh/lieer#using-your-own-oauth-2-client"
+                    ) from None
 
             elif self.CLIENT_SECRET_FILE is not None:
                 # use user-provided client_secret

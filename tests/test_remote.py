@@ -111,3 +111,25 @@ def test_auth_without_client_secret_fails(monkeypatch, tmp_path):
     r = lieer.Remote(g)
     with pytest.raises(lieer.Remote.GenericException, match="gmi auth -c"):
         r.authorize()
+
+
+def test_refresh_with_deleted_client_explains(monkeypatch, tmp_path):
+    def deleted(self, request):
+        raise lieer.remote.RefreshError(
+            "deleted_client: The OAuth client was deleted.",
+            {"error": "deleted_client"},
+        )
+
+    monkeypatch.setattr(lieer.remote.Credentials, "refresh", deleted)
+
+    credentials_f = tmp_path / ".credentials.gmailieer.json"
+    credentials_f.write_text(
+        '{"refresh_token": "r", "client_id": "c", "client_secret": "s", '
+        '"token_uri": "https://oauth2.googleapis.com/token"}'
+    )
+
+    g = MockRemoteGmi()
+    g.local.credentials_f = str(credentials_f)
+    r = lieer.Remote(g)
+    with pytest.raises(lieer.Remote.GenericException, match="gmi auth -f -c"):
+        r.authorize()
