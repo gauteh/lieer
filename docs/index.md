@@ -193,6 +193,8 @@ Lieer can be configured using `gmi set`. Use without any options to get a list o
 
 **`Timeout`** is the timeout in seconds used for the HTTP connection to GMail. `0` means the forever or system error/timeout, [whichever occurs first](https://github.com/gauteh/lieer/issues/83#issuecomment-396487919).
 
+**`Read only`** makes lieer ask GMail only for the `gmail.readonly` scope, and makes `gmi push` and `gmi send` refuse to run; `gmi sync` only pulls. Use it for a local mirror or backup that should never change anything in GMail. After changing it, re-authorize with `gmi auth -f` so that the stored credentials carry only the new access level. Enable it with `gmi set --read-only` and disable it with `gmi set --no-read-only`.
+
 **`File extension`** is an optional argument to include the specified extension in local file names (e.g., `mbox`) which can be useful for indexing them with third-party programs.  
 
 *Important:* If you change this setting after synchronizing, the best case scenario is that all files will appear to not have being pulled down and will be re-downloaded (and duplicated with a different extension in the maildir). There might also be changes to tags. You should in theory be able to change it by renaming all files, but since this will update the lastmod you will get a check on all files.
