@@ -132,6 +132,7 @@ class Local:
         file_extension = None
         local_trash_tag = "trash"
         translation_list_overlay = None
+        read_only = False
 
         def __init__(self, config_f):
             self.config_f = config_f
@@ -163,6 +164,7 @@ class Local:
             self.translation_list_overlay = self.json.get(
                 "translation_list_overlay", []
             )
+            self.read_only = self.json.get("read_only", False)
 
         def write(self):
             self.json = {}
@@ -178,6 +180,7 @@ class Local:
             self.json["file_extension"] = self.file_extension
             self.json["local_trash_tag"] = self.local_trash_tag
             self.json["translation_list_overlay"] = self.translation_list_overlay
+            self.json["read_only"] = self.read_only
 
             if os.path.exists(self.config_f):
                 shutil.copyfile(self.config_f, self.config_f + ".bak")
@@ -194,6 +197,10 @@ class Local:
 
         def set_timeout(self, t):
             self.timeout = t
+            self.write()
+
+        def set_read_only(self, r):
+            self.read_only = r
             self.write()
 
         def set_replace_slash_with_dot(self, r):

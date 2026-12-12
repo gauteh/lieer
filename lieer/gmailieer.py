@@ -415,6 +415,15 @@ class Gmailieer:
             help="A list with an even number of items representing a list of pairs of (remote, local), where each pair is added to the tag translation.",
         )
 
+        parser_set.add_argument(
+            "--read-only",
+            action="store_true",
+            default=False,
+            help="Only ask GMail for read access, and refuse to push or send (re-authorize with 'gmi auth -f' after changing this)",
+        )
+
+        parser_set.add_argument("--no-read-only", action="store_true", default=False)
+
         parser_set.set_defaults(func=self.set)
 
         args = parser.parse_args(sys.argv[1:])
@@ -511,7 +520,10 @@ class Gmailieer:
 
         # will try to push local changes, this operation should not make
         # any changes to the local store or any of the file names.
-        self.push(args, True)
+        if self.local.config.read_only:
+            self.vprint("read-only repository: not pushing local changes")
+        else:
+            self.push(args, True)
 
         # will pull in remote changes, overwriting local changes and effectively
         # resolving any conflicts.
@@ -520,6 +532,7 @@ class Gmailieer:
     def push(self, args, setup=False):
         if not setup:
             self.setup(args, args.dry_run, True)
+            self.check_writable("push")
 
             self.force = args.force
             self.limit = args.limit
@@ -1022,6 +1035,7 @@ class Gmailieer:
 
     def send(self, args):
         self.setup(args, args.dry_run, True, args.blocking)
+        self.check_writable("send")
         self.remote.get_labels()
 
         msg = sys.stdin.buffer.read()
@@ -1106,12 +1120,30 @@ class Gmailieer:
         else:
             self.vprint("message sent successfully: dry-run")
 
+    def check_writable(self, action):
+        if self.local.config.read_only:
+            print(
+                f"error: this repository is read-only, refusing to {action}. "
+                "Use 'gmi set --no-read-only' and 'gmi auth -f' to allow changes.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
     def set(self, args):
         args.credentials = ""  # for setup()
         self.setup(args, False, True)
 
         if args.timeout is not None:
             self.local.config.set_timeout(args.timeout)
+
+        if args.read_only or args.no_read_only:
+            read_only = args.read_only and not args.no_read_only
+            if read_only != self.local.config.read_only:
+                self.local.config.set_read_only(read_only)
+                print(
+                    "Read-only changed: re-authorize with 'gmi auth -f' so the "
+                    "stored credentials have the new access level."
+                )
 
         if args.replace_slash_with_dot:
             self.local.config.set_replace_slash_with_dot(args.replace_slash_with_dot)
@@ -1167,6 +1199,7 @@ class Gmailieer:
         print("Remove local messages .....:", self.local.config.remove_local_messages)
         print("Drop non existing labels...:", self.local.config.drop_non_existing_label)
         print("Ignore empty history ......:", self.local.config.ignore_empty_history)
+        print("Read only .................:", self.local.config.read_only)
         print("Replace . with / ..........:", self.local.config.replace_slash_with_dot)
         print("Ignore tags (local) .......:", self.local.config.ignore_tags)
         print("Ignore labels (remote) ....:", self.local.config.ignore_remote_labels)

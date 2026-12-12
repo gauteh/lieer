@@ -7,6 +7,7 @@ class MockConfig:
     account = "me"
     ignore_remote_labels = []
     ignore_empty_history = False
+    read_only = False
 
 
 class MockLocal:
@@ -133,3 +134,12 @@ def test_refresh_with_deleted_client_explains(monkeypatch, tmp_path):
     r = lieer.Remote(g)
     with pytest.raises(lieer.Remote.GenericException, match="gmi auth -f -c"):
         r.authorize()
+
+
+def test_read_only_requests_only_readonly_scope():
+    g = MockRemoteGmi()
+    assert "https://www.googleapis.com/auth/gmail.modify" in lieer.Remote(g).SCOPES
+
+    g.local.config.read_only = True
+    r = lieer.Remote(g)
+    assert r.SCOPES == ["https://www.googleapis.com/auth/gmail.readonly"]

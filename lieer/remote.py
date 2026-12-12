@@ -33,6 +33,10 @@ class Remote:
         "https://www.googleapis.com/auth/gmail.labels",
         "https://www.googleapis.com/auth/gmail.modify",
     ]
+    # Requested instead of SCOPES when the repository is read-only.
+    READ_ONLY_SCOPES = [
+        "https://www.googleapis.com/auth/gmail.readonly",
+    ]
     APPLICATION_NAME = "Lieer"
     CLIENT_SECRET_FILE = None
     authorized = False
@@ -114,6 +118,9 @@ class Remote:
         self.verbose = g.verbose
 
         self.ignore_labels = self.gmailieer.local.config.ignore_remote_labels
+
+        if self.gmailieer.local.config.read_only:
+            self.SCOPES = self.READ_ONLY_SCOPES
 
     def __require_auth__(func):
         def func_wrap(self, *args, **kwargs):
