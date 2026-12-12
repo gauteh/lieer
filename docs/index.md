@@ -193,6 +193,8 @@ Lieer can be configured using `gmi set`. Use without any options to get a list o
 
 **`Timeout`** is the timeout in seconds used for the HTTP connection to GMail. `0` means the forever or system error/timeout, [whichever occurs first](https://github.com/gauteh/lieer/issues/83#issuecomment-396487919).
 
+**`Batch size`** is the number of requests lieer puts in each batch request to GMail (1 to 100, default 50). **`Batch delay`** is a fixed number of seconds to wait before each batch (default 0). GMail limits how many [quota units](https://developers.google.com/workspace/gmail/api/guides/quotas) each user may spend per minute, and that limit is shared by every application using the account. If a large pull keeps hitting rate-limit errors, or another program on the same account needs room, lower the batch size or add a delay, e.g. `gmi set --batch-size 15 --batch-delay 2`.
+
 **`File extension`** is an optional argument to include the specified extension in local file names (e.g., `mbox`) which can be useful for indexing them with third-party programs.  
 
 *Important:* If you change this setting after synchronizing, the best case scenario is that all files will appear to not have being pulled down and will be re-downloaded (and duplicated with a different extension in the maildir). There might also be changes to tags. You should in theory be able to change it by renaming all files, but since this will update the lastmod you will get a check on all files.

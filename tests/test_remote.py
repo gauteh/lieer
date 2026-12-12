@@ -7,6 +7,8 @@ class MockConfig:
     account = "me"
     ignore_remote_labels = []
     ignore_empty_history = False
+    batch_size = 50
+    batch_delay = 0.0
 
 
 class MockLocal:
@@ -133,3 +135,12 @@ def test_refresh_with_deleted_client_explains(monkeypatch, tmp_path):
     r = lieer.Remote(g)
     with pytest.raises(lieer.Remote.GenericException, match="gmi auth -f -c"):
         r.authorize()
+
+
+def test_batch_settings_from_config():
+    g = MockRemoteGmi()
+    g.local.config.batch_size = 15
+    g.local.config.batch_delay = 2.0
+    r = lieer.Remote(g)
+    assert r.BATCH_REQUEST_SIZE == 15
+    assert r.batch_delay == 2.0

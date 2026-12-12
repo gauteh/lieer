@@ -84,11 +84,13 @@ class Remote:
     MAX_CONNECTION_ERRORS = 20
 
     ## Batch requests should generally be of size 50, and at most 100. Best overall
-    ## performance is likely to be at 50 since we will not be throttled.
+    ## performance is likely to be at 50 since we will not be throttled. Both the
+    ## size and a fixed delay between batches can be set with `gmi set`.
     ##
     ## * https://developers.google.com/gmail/api/guides/batch
     ## * https://developers.google.com/gmail/api/v1/reference/quota
     BATCH_REQUEST_SIZE = 50
+    batch_delay = 0.0
     MIN_BATCH_REQUEST_SIZE = 1
 
     class BatchException(Exception):
@@ -114,6 +116,8 @@ class Remote:
         self.verbose = g.verbose
 
         self.ignore_labels = self.gmailieer.local.config.ignore_remote_labels
+        self.BATCH_REQUEST_SIZE = self.gmailieer.local.config.batch_size
+        self.batch_delay = self.gmailieer.local.config.batch_delay
 
     def __require_auth__(func):
         def func_wrap(self, *args, **kwargs):
@@ -385,6 +389,10 @@ class Remote:
             if user_rate_delay:
                 print(f"remote: waiting {user_rate_delay:.1f} seconds..")
                 time.sleep(user_rate_delay)
+
+            # and always wait the configured delay between batches
+            if self.batch_delay:
+                time.sleep(self.batch_delay)
 
             try:
                 batch.execute()
@@ -782,6 +790,10 @@ class Remote:
             if user_rate_delay:
                 print(f"remote: waiting {user_rate_delay:.1f} seconds..")
                 time.sleep(user_rate_delay)
+
+            # and always wait the configured delay between batches
+            if self.batch_delay:
+                time.sleep(self.batch_delay)
 
             try:
                 batch.execute()

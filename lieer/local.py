@@ -132,6 +132,8 @@ class Local:
         file_extension = None
         local_trash_tag = "trash"
         translation_list_overlay = None
+        batch_size = 50
+        batch_delay = 0.0
 
         def __init__(self, config_f):
             self.config_f = config_f
@@ -163,6 +165,8 @@ class Local:
             self.translation_list_overlay = self.json.get(
                 "translation_list_overlay", []
             )
+            self.batch_size = self.json.get("batch_size", 50)
+            self.batch_delay = self.json.get("batch_delay", 0.0)
 
         def write(self):
             self.json = {}
@@ -178,6 +182,8 @@ class Local:
             self.json["file_extension"] = self.file_extension
             self.json["local_trash_tag"] = self.local_trash_tag
             self.json["translation_list_overlay"] = self.translation_list_overlay
+            self.json["batch_size"] = self.batch_size
+            self.json["batch_delay"] = self.batch_delay
 
             if os.path.exists(self.config_f):
                 shutil.copyfile(self.config_f, self.config_f + ".bak")
@@ -194,6 +200,18 @@ class Local:
 
         def set_timeout(self, t):
             self.timeout = t
+            self.write()
+
+        def set_batch_size(self, n):
+            if not 1 <= n <= 100:
+                raise ValueError("batch size must be between 1 and 100")
+            self.batch_size = n
+            self.write()
+
+        def set_batch_delay(self, d):
+            if d < 0:
+                raise ValueError("batch delay must not be negative")
+            self.batch_delay = d
             self.write()
 
         def set_replace_slash_with_dot(self, r):

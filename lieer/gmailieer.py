@@ -335,6 +335,20 @@ class Gmailieer:
         )
 
         parser_set.add_argument(
+            "--batch-size",
+            type=int,
+            default=None,
+            help="Number of requests in each batch sent to GMail (1-100, default 50)",
+        )
+
+        parser_set.add_argument(
+            "--batch-delay",
+            type=float,
+            default=None,
+            help="Seconds to wait before each batch sent to GMail (default 0)",
+        )
+
+        parser_set.add_argument(
             "--replace-slash-with-dot",
             action="store_true",
             default=False,
@@ -1113,6 +1127,12 @@ class Gmailieer:
         if args.timeout is not None:
             self.local.config.set_timeout(args.timeout)
 
+        if args.batch_size is not None:
+            self.local.config.set_batch_size(args.batch_size)
+
+        if args.batch_delay is not None:
+            self.local.config.set_batch_delay(args.batch_delay)
+
         if args.replace_slash_with_dot:
             self.local.config.set_replace_slash_with_dot(args.replace_slash_with_dot)
 
@@ -1163,6 +1183,8 @@ class Gmailieer:
         print(f"historyId .........: {self.local.state.last_historyId}")
         print(f"lastmod ...........: {self.local.state.lastmod}")
         print(f"Timeout ...........: {self.local.config.timeout:f}")
+        print(f"Batch size ........: {self.local.config.batch_size}")
+        print(f"Batch delay .......: {self.local.config.batch_delay:f}")
         print(f"File extension ....: {self.local.config.file_extension}")
         print("Remove local messages .....:", self.local.config.remove_local_messages)
         print("Drop non existing labels...:", self.local.config.drop_non_existing_label)
