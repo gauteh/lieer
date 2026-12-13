@@ -36,11 +36,7 @@ target-version = "py39"
 # McCabe complexity (`C901`) by default.
 select = [
     "E4", "E7", "E9", "F", "I", "UP", "S", "C4", "EXE", "SIM", "PERF",
-    "ANN201",  # missing-return-annotation-for-public-function
-    "ANN202",  # missing-return-annotation-for-private-function
-    "ANN204",  # missing-return-annotation-for-special-method
-    "ANN205",  # missing-return-annotation-for-static-method
-    "ANN206",  # missing-return-annotation-for-class-method
+    "ANN",  # type annotations
 ]
 ignore = [
     "E501",  # Line too long

@@ -20,6 +20,10 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 
 class ResumePull:
@@ -60,12 +64,12 @@ class ResumePull:
 
         return r
 
-    def __init__(self, resume_file, lastId) -> None:
+    def __init__(self, resume_file: str, lastId: int) -> None:
         self.resume_file = resume_file
         self.lastId = lastId
         self.meta_fetched = []
 
-    def update(self, fetched) -> None:
+    def update(self, fetched: Iterable[str]) -> None:
         """
         fetched: new messages with metadata fetched
         """

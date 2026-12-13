@@ -33,7 +33,8 @@ from .local import Local
 from .remote import Remote
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Sequence
+    from typing import Any
 
     import tqdm as tqdm_mod
 
@@ -443,7 +444,7 @@ class Gmailieer:
             print(e, file=sys.stderr)
             sys.exit(7)
 
-    def initialize(self, args) -> None:
+    def initialize(self, args: argparse.Namespace) -> None:
         self.setup(args, False)
         self.local.initialize_repository(args.replace_slash_with_dot, args.account)
 
@@ -465,12 +466,18 @@ class Gmailieer:
                 print("")
                 raise
 
-    def authorize(self, args) -> None:
+    def authorize(self, args: argparse.Namespace) -> None:
         print("authorizing..")
         self.setup(args, False, True)
         self.remote.authorize(args.force)
 
-    def setup(self, args, dry_run=False, load=False, block=False) -> None:
+    def setup(
+        self,
+        args: argparse.Namespace,
+        dry_run: bool = False,
+        load: bool = False,
+        block: bool = False,
+    ) -> None:
         global tqdm
 
         # common options
@@ -514,7 +521,7 @@ class Gmailieer:
             self.local.load_repository(block)
             self.remote = Remote(self)
 
-    def sync(self, args) -> None:
+    def sync(self, args: argparse.Namespace) -> None:
         self.setup(args, args.dry_run, True)
         self.force = args.force
         self.limit = args.limit
@@ -531,7 +538,7 @@ class Gmailieer:
         # resolving any conflicts.
         self.pull(args, True)
 
-    def push(self, args, setup=False) -> None:
+    def push(self, args: argparse.Namespace, setup: bool = False) -> None:
         if not setup:
             self.setup(args, args.dry_run, True)
 
@@ -562,7 +569,7 @@ class Gmailieer:
             remote_messages = []
             self.bar_create(leave=True, total=len(gids), desc="receiving metadata")
 
-            def _got_msgs(ms) -> None:
+            def _got_msgs(ms: list[dict[str, Any]]) -> None:
                 for m in ms:
                     self.bar_update(1)
                     remote_messages.append(m)
@@ -603,7 +610,7 @@ class Gmailieer:
                 )
                 changed = 0
 
-                def cb(_) -> None:
+                def cb(_: dict[str, Any]) -> None:
                     nonlocal changed
                     self.bar_update(1)
                     changed += 1
@@ -633,7 +640,7 @@ class Gmailieer:
             f"remote historyId: {self.remote.get_current_history_id(self.local.state.last_historyId)}"
         )
 
-    def pull(self, args, setup=False) -> None:
+    def pull(self, args: argparse.Namespace, setup: bool = False) -> None:
         if not setup:
             self.setup(args, args.dry_run, True)
 
@@ -713,13 +720,13 @@ class Gmailieer:
         # or added after the label change it will be removed from
         # this list.
 
-        def remove_from_all(m) -> None:
+        def remove_from_all(m: dict[str, Any]) -> None:
             nonlocal added_messages, deleted_messages, labels_changed
             remove_from_list(deleted_messages, m)
             remove_from_list(labels_changed, m)
             remove_from_list(added_messages, m)
 
-        def remove_from_list(lst, m) -> bool:
+        def remove_from_list(lst: list[dict[str, Any]], m: dict[str, Any]) -> bool:
             e = next((e for e in lst if e["id"] == m["id"]), None)
             if e is not None:
                 lst.remove(e)
@@ -952,7 +959,12 @@ class Gmailieer:
                 "pull: note that local changes made in the interim might be ignored in the next push"
             )
 
-    def get_meta(self, msgids, previous=None, resume=False) -> None:
+    def get_meta(
+        self,
+        msgids: Sequence[str],
+        previous: ResumePull | None = None,
+        resume: bool = False,
+    ) -> None:
         """
         Only gets the minimal message objects in order to check if labels are up-to-date.
 
@@ -972,7 +984,7 @@ class Gmailieer:
                 self.bar_update(len(previous.meta_fetched))
 
             # opening db for whole metadata sync
-            def _got_msgs(ms) -> None:
+            def _got_msgs(ms: list[dict[str, Any]]) -> None:
                 with notmuch2.Database(mode=notmuch2.Database.MODE.READ_WRITE) as db:
                     for m in ms:
                         self.bar_update(1)
@@ -1006,7 +1018,7 @@ class Gmailieer:
                 leave=True, total=len(need_content), desc="receiving content"
             )
 
-            def _got_msgs(ms) -> None:
+            def _got_msgs(ms: list[dict[str, Any]]) -> None:
                 # opening db per message batch since it takes some time to download each one
                 with notmuch2.Database(mode=notmuch2.Database.MODE.READ_WRITE) as db:
                     for m in ms:
@@ -1037,7 +1049,7 @@ class Gmailieer:
         else:
             return ResumePull.new(f, lastid)
 
-    def send(self, args) -> None:
+    def send(self, args: argparse.Namespace) -> None:
         self.setup(args, args.dry_run, True, args.blocking)
         self.remote.get_labels()
 
@@ -1123,7 +1135,7 @@ class Gmailieer:
         else:
             self.vprint("message sent successfully: dry-run")
 
-    def set(self, args) -> None:
+    def set(self, args: argparse.Namespace) -> None:
         args.credentials = ""  # for setup()
         self.setup(args, False, True)
 
@@ -1192,21 +1204,25 @@ class Gmailieer:
             "Translation list overlay ..:", self.local.config.translation_list_overlay
         )
 
-    def vprint(self, *args, **kwargs) -> None:
+    def vprint(
+        self, *args: object, sep: str | None = " ", end: str | None = "\n"
+    ) -> None:
         """
         Print unless --quiet.
         """
         if not self.args.quiet:
-            print(*args, **kwargs)
+            print(*args, sep=sep, end=end)
 
-    def bar_create(self, leave=True, total=None, desc="") -> None:
+    def bar_create(
+        self, leave: bool = True, total: int | None = None, desc: str = ""
+    ) -> None:
         """
         Create progress bar.
         """
         if not self.args.quiet:
             self.bar = tqdm(leave=True, total=total, desc=desc)
 
-    def bar_update(self, n) -> None:
+    def bar_update(self, n: int) -> None:
         """
         Update progress bar.
         """

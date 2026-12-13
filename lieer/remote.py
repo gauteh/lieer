@@ -32,11 +32,14 @@ from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator
+    from collections.abc import Callable, Iterable, Iterator, Sequence
     from typing import Any
 
     import notmuch2
+    from googleapiclient.http import HttpRequest
     from typing_extensions import Concatenate, ParamSpec, TypeVar
+
+    from .gmailieer import Gmailieer
 
     P = ParamSpec("P")
     R = TypeVar("R")
@@ -130,7 +133,7 @@ class Remote:
     class NoHistoryException(Exception):
         pass
 
-    def __init__(self, g) -> None:
+    def __init__(self, g: Gmailieer) -> None:
         self.gmailieer = g
 
         assert g.local.loaded, "local repository must be loaded!"
@@ -332,7 +335,12 @@ class Remote:
                 break
 
     @__require_auth__
-    def get_messages(self, gids, cb, format) -> None:
+    def get_messages(
+        self,
+        gids: Sequence[str],
+        cb: Callable[[list[dict[str, Any]]], None],
+        format: str,
+    ) -> None:
         """
         Get the messages
         """
@@ -352,7 +360,7 @@ class Remote:
 
         msg_batch = []  # queue up received batch and send in one go to content / db routine
 
-        def _cb(rid, resp, excep) -> None:
+        def _cb(rid: str, resp: dict[str, Any], excep: Exception | None) -> None:
             nonlocal j, msg_batch
             if excep is not None:
                 if (
@@ -495,7 +503,7 @@ class Remote:
 
         return result
 
-    def authorize(self, reauth=False) -> None:
+    def authorize(self, reauth: bool = False) -> None:
         if reauth:
             credential_path = self.gmailieer.local.credentials_f
             if os.path.exists(credential_path):
@@ -597,7 +605,7 @@ class Remote:
     @__require_auth__
     def update(
         self, gmsg: dict[str, Any], nmsg: notmuch2.Message, last_hist: int, force: bool
-    ) -> Any:
+    ) -> HttpRequest | None:
         """
         Gets a message and checks which labels it should add and which to delete, returns a
         operation which can be submitted in a batch.
@@ -713,7 +721,9 @@ class Remote:
             return None
 
     @__require_auth__
-    def __push_tags__(self, gid: str, add: Iterable[str], rem: Iterable[str]) -> Any:
+    def __push_tags__(
+        self, gid: str, add: Iterable[str], rem: Iterable[str]
+    ) -> HttpRequest:
         """
         Push message changes
         """
@@ -741,7 +751,11 @@ class Remote:
         )
 
     @__require_auth__
-    def push_changes(self, actions, cb) -> None:
+    def push_changes(
+        self,
+        actions: Sequence[HttpRequest],
+        cb: Callable[[dict[str, Any]], None],
+    ) -> None:
         """
         Push label changes
         """
@@ -755,7 +769,7 @@ class Remote:
         # How many requests with the current delay returned ok.
         user_rate_ok = 0
 
-        def _cb(rid, resp, excep) -> None:
+        def _cb(rid: str, resp: dict[str, Any], excep: Exception | None) -> None:
             nonlocal j
             if excep is not None:
                 if (
@@ -906,7 +920,7 @@ class Remote:
             .execute()
         )
 
-    def print_changes(self, changes) -> None:
+    def print_changes(self, changes: str) -> None:
         if self.dry_run:
             print("(dry-run) " + changes)
         elif self.verbose:

@@ -21,15 +21,25 @@ from __future__ import annotations
 
 import time
 from math import floor
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Generic, TypeVar
 
 if TYPE_CHECKING:
-    from typing import Any
+    from collections.abc import Iterable
+
+    from typing_extensions import Self
+
+T = TypeVar("T")
 
 
-class tqdm:
+class tqdm(Generic[T]):
     def __init__(
-        self, iterable=None, leave=True, total=None, desc="", *args, **kwargs
+        self,
+        iterable: Iterable[T] | None = None,
+        leave: bool = True,
+        total: int | None = None,
+        desc: str = "",
+        *args: object,
+        **kwargs: object,
     ) -> None:
         self.desc = desc
         self.args = args
@@ -46,7 +56,7 @@ class tqdm:
         if iterable is not None:
             self.iterable = (i for i in iterable)
 
-    def __next__(self) -> Any:
+    def __next__(self) -> T:
         if self.iterable is not None:
             self.update(1)
 
@@ -58,10 +68,10 @@ class tqdm:
         else:
             raise StopIteration
 
-    def __iter__(self) -> tqdm:
+    def __iter__(self) -> Self:
         return self
 
-    def update(self, n, *args) -> None:
+    def update(self, n: int, *args: object) -> None:
         self.it += n
 
         INTERVAL = 10
@@ -69,7 +79,7 @@ class tqdm:
         if self.it % INTERVAL == 0:
             print(".", end="", flush=True)
 
-    def set_description(self, *args, **kwargs) -> None:
+    def set_description(self, *args: object, **kwargs: object) -> None:
         pass
 
     def close(self) -> None:
