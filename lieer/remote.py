@@ -184,7 +184,7 @@ class Remote:
         return self.labels
 
     @__require_auth__
-    def get_current_history_id(self, start: int) -> int | None:
+    def get_current_history_id(self, start: int) -> int:
         """
         Get the current history id of the mailbox
         """
@@ -208,6 +208,10 @@ class Remote:
                 m = mset[0]
                 msg = self.get_message(m["id"])
                 return int(msg["historyId"])
+
+            raise Remote.GenericException(
+                "no messages in mailbox to determine the current historyId from"
+            ) from None
 
     @__require_auth__
     def is_history_id_valid(self, historyId: int) -> bool | None:
