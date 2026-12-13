@@ -3,7 +3,7 @@ from __future__ import annotations
 from .gmailieer import Gmailieer
 
 
-def main():
+def main() -> None:
     Gmailieer().main()
 
 

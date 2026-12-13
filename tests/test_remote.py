@@ -1,3 +1,5 @@
+from typing import NoReturn
+
 import pytest
 
 import lieer
@@ -12,7 +14,7 @@ class MockConfig:
 class MockLocal:
     loaded = True
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.config = MockConfig()
 
 
@@ -21,14 +23,14 @@ class MockRemoteGmi:
     verbose = False
     credentials_file = None
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.local = MockLocal()
 
 
 class MockHistory:
     """Serves history pages by page token and counts the requests."""
 
-    def __init__(self, pages):
+    def __init__(self, pages) -> None:
         self.pages = pages
         self.requests = 0
 
@@ -40,7 +42,7 @@ class MockHistory:
 
 
 class MockService:
-    def __init__(self, history):
+    def __init__(self, history) -> None:
         self._history = history
 
     def users(self):
@@ -59,7 +61,7 @@ def remote_with_pages(pages, ignore_empty_history):
     return r
 
 
-def test_history_follows_pages():
+def test_history_follows_pages() -> None:
     pages = {
         None: {"history": [{"id": "1"}], "nextPageToken": "a"},
         "a": {"history": [{"id": "2"}]},
@@ -68,7 +70,7 @@ def test_history_follows_pages():
     assert list(r.get_history_since(1)) == [[{"id": "1"}], [{"id": "2"}]]
 
 
-def test_empty_history_page_fails_by_default():
+def test_empty_history_page_fails_by_default() -> None:
     pages = {
         None: {"history": [{"id": "1"}], "nextPageToken": "a"},
         "a": {},
@@ -78,7 +80,7 @@ def test_empty_history_page_fails_by_default():
         list(r.get_history_since(1))
 
 
-def test_ignored_empty_last_page_ends():
+def test_ignored_empty_last_page_ends() -> None:
     pages = {
         None: {"history": [{"id": "1"}], "nextPageToken": "a"},
         "a": {},
@@ -88,7 +90,7 @@ def test_ignored_empty_last_page_ends():
     assert r.service.history().requests == 2
 
 
-def test_ignored_empty_page_continues_to_next():
+def test_ignored_empty_page_continues_to_next() -> None:
     pages = {
         None: {"history": [{"id": "1"}], "nextPageToken": "a"},
         "a": {"nextPageToken": "b"},
@@ -98,8 +100,8 @@ def test_ignored_empty_page_continues_to_next():
     assert list(r.get_history_since(1)) == [[{"id": "1"}], [{"id": "2"}]]
 
 
-def test_auth_without_client_secret_fails(monkeypatch, tmp_path):
-    def flow_started(*args, **kwargs):
+def test_auth_without_client_secret_fails(monkeypatch, tmp_path) -> None:
+    def flow_started(*args, **kwargs) -> None:
         pytest.fail("oauth flow started without a client secret file")
 
     monkeypatch.setattr(
@@ -113,8 +115,8 @@ def test_auth_without_client_secret_fails(monkeypatch, tmp_path):
         r.authorize()
 
 
-def test_refresh_with_deleted_client_explains(monkeypatch, tmp_path):
-    def deleted(self, request):
+def test_refresh_with_deleted_client_explains(monkeypatch, tmp_path) -> None:
+    def deleted(self, request) -> NoReturn:
         raise lieer.remote.RefreshError(
             "deleted_client: The OAuth client was deleted.",
             {"error": "deleted_client"},

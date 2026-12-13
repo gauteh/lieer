@@ -21,10 +21,16 @@ from __future__ import annotations
 
 import time
 from math import floor
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from typing import Any
 
 
 class tqdm:
-    def __init__(self, iterable=None, leave=True, total=None, desc="", *args, **kwargs):
+    def __init__(
+        self, iterable=None, leave=True, total=None, desc="", *args, **kwargs
+    ) -> None:
         self.desc = desc
         self.args = args
         self.kwargs = kwargs
@@ -40,7 +46,7 @@ class tqdm:
         if iterable is not None:
             self.iterable = (i for i in iterable)
 
-    def __next__(self):
+    def __next__(self) -> Any:
         if self.iterable is not None:
             self.update(1)
 
@@ -52,10 +58,10 @@ class tqdm:
         else:
             raise StopIteration
 
-    def __iter__(self):
+    def __iter__(self) -> tqdm:
         return self
 
-    def update(self, n, *args):
+    def update(self, n, *args) -> None:
         self.it += n
 
         INTERVAL = 10
@@ -63,14 +69,14 @@ class tqdm:
         if self.it % INTERVAL == 0:
             print(".", end="", flush=True)
 
-    def set_description(self, *args, **kwargs):
+    def set_description(self, *args, **kwargs) -> None:
         pass
 
-    def close(self):
+    def close(self) -> None:
         self.end = time.perf_counter()
         print("done:", self.it, "its in", self.pp_duration(self.end - self.start))
 
-    def pp_duration(self, d: float):
+    def pp_duration(self, d: float) -> str:
         dys = floor(d / (24 * 60 * 60))
         d = d - (dys * 24 * 60 * 60)
 

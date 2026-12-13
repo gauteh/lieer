@@ -3,7 +3,7 @@ import pytest
 import lieer
 
 
-def test_update_translation_list(gmi):
+def test_update_translation_list(gmi) -> None:
     l = lieer.Local(gmi)
     l.update_translation_list_with_overlay(["a", "1", "b", "2"])
     assert l.translate_labels["a"] == "1"
