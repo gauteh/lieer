@@ -21,6 +21,7 @@ import functools
 import json
 import os
 import time
+from typing import TYPE_CHECKING
 
 import googleapiclient
 import googleapiclient.errors
@@ -30,10 +31,20 @@ from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
-def __require_auth__(func):
+    from typing_extensions import Concatenate, ParamSpec, TypeVar
+
+    P = ParamSpec("P")
+    R = TypeVar("R")
+
+
+def __require_auth__(
+    func: Callable[Concatenate[Remote, P], R],
+) -> Callable[Concatenate[Remote, P], R]:
     @functools.wraps(func)
-    def func_wrap(self, *args, **kwargs):
+    def func_wrap(self: Remote, *args: P.args, **kwargs: P.kwargs) -> R:
         if not self.authorized:
             self.authorize()
         return func(self, *args, **kwargs)
