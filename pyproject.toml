@@ -26,7 +26,11 @@ Homepage = "https://github.com/gauteh/lieer"
 gmi = "lieer.__main__:main"
 
 [dependency-groups]
-dev = ["pytest", "ruff"]
+dev = [
+    "pytest",
+    "ruff",
+    "ty>=1.1,<2",
+]
 
 [build-system]
 requires = ["setuptools>=77"]
@@ -34,3 +38,6 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["lieer"]
+
+[tool.ty.src]
+exclude = ["tests"]

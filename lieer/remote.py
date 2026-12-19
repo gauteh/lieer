@@ -15,16 +15,46 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+from __future__ import annotations
+
+import functools
 import json
 import os
 import time
+from typing import TYPE_CHECKING
 
 import googleapiclient
+import googleapiclient.errors
 from apiclient import discovery
 from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Iterator, Sequence
+    from typing import Any
+
+    import notmuch2
+    from googleapiclient.http import HttpRequest
+    from typing_extensions import Concatenate, ParamSpec, TypeVar
+
+    from .gmailieer import Gmailieer
+
+    P = ParamSpec("P")
+    R = TypeVar("R")
+
+
+def __require_auth__(
+    func: Callable[Concatenate[Remote, P], R],
+) -> Callable[Concatenate[Remote, P], R]:
+    @functools.wraps(func)
+    def func_wrap(self: Remote, *args: P.args, **kwargs: P.kwargs) -> R:
+        if not self.authorized:
+            self.authorize()
+        return func(self, *args, **kwargs)
+
+    return func_wrap
 
 
 class Remote:
@@ -103,7 +133,7 @@ class Remote:
     class NoHistoryException(Exception):
         pass
 
-    def __init__(self, g):
+    def __init__(self, g: Gmailieer) -> None:
         self.gmailieer = g
 
         assert g.local.loaded, "local repository must be loaded!"
@@ -115,19 +145,11 @@ class Remote:
 
         self.ignore_labels = self.gmailieer.local.config.ignore_remote_labels
 
-    def __require_auth__(func):
-        def func_wrap(self, *args, **kwargs):
-            if not self.authorized:
-                self.authorize()
-            return func(self, *args, **kwargs)
-
-        return func_wrap
-
-    def __wait_delay__(self):
+    def __wait_delay__(self) -> None:
         if self._delay:
             time.sleep(self._delay)
 
-    def __request_done__(self, success):
+    def __request_done__(self, success: bool) -> None:
         if success:
             if self._delay:
                 if self._delay_ok > 10:
@@ -152,7 +174,7 @@ class Remote:
                 )
 
     @__require_auth__
-    def get_labels(self):
+    def get_labels(self) -> dict[str, str]:
         results = self.service.users().labels().list(userId=self.account).execute()
         labels = results.get("labels", [])
 
@@ -165,7 +187,7 @@ class Remote:
         return self.labels
 
     @__require_auth__
-    def get_current_history_id(self, start):
+    def get_current_history_id(self, start: int) -> int:
         """
         Get the current history id of the mailbox
         """
@@ -190,8 +212,12 @@ class Remote:
                 msg = self.get_message(m["id"])
                 return int(msg["historyId"])
 
+            raise Remote.GenericException(
+                "no messages in mailbox to determine the current historyId from"
+            ) from None
+
     @__require_auth__
-    def is_history_id_valid(self, historyId):
+    def is_history_id_valid(self, historyId: int) -> bool | None:
         """
         Check if the historyId is valid or too old.
         """
@@ -211,7 +237,7 @@ class Remote:
             return False
 
     @__require_auth__
-    def get_history_since(self, start):
+    def get_history_since(self, start: int) -> Iterator[list[dict[str, Any]]]:
         """
         Get all changes since start historyId
         """
@@ -258,7 +284,9 @@ class Remote:
                     self.__request_done__(True)
 
     @__require_auth__
-    def all_messages(self, limit=None):
+    def all_messages(
+        self, limit: int | None = None
+    ) -> Iterator[tuple[int, list[dict[str, Any]]]]:
         """
         Get a list of all messages
         """
@@ -307,7 +335,12 @@ class Remote:
                 break
 
     @__require_auth__
-    def get_messages(self, gids, cb, format):
+    def get_messages(
+        self,
+        gids: Sequence[str],
+        cb: Callable[[list[dict[str, Any]]], None],
+        format: str,
+    ) -> None:
         """
         Get the messages
         """
@@ -327,7 +360,7 @@ class Remote:
 
         msg_batch = []  # queue up received batch and send in one go to content / db routine
 
-        def _cb(rid, resp, excep):
+        def _cb(rid: str, resp: dict[str, Any], excep: Exception | None) -> None:
             nonlocal j, msg_batch
             if excep is not None:
                 if (
@@ -446,7 +479,7 @@ class Remote:
                     msg_batch.clear()
 
     @__require_auth__
-    def get_message(self, gid, format="minimal"):
+    def get_message(self, gid: str, format: str = "minimal") -> dict[str, Any]:
         """
         Get a single message
         """
@@ -470,7 +503,7 @@ class Remote:
 
         return result
 
-    def authorize(self, reauth=False):
+    def authorize(self, reauth: bool = False) -> None:
         if reauth:
             credential_path = self.gmailieer.local.credentials_f
             if os.path.exists(credential_path):
@@ -486,7 +519,7 @@ class Remote:
         self.service = discovery.build("gmail", "v1", credentials=self.credentials)
         self.authorized = True
 
-    def __store_credentials__(self, path, credentials):
+    def __store_credentials__(self, path: str, credentials: Credentials) -> None:
         """
         Store valid credentials in json format
         """
@@ -508,7 +541,7 @@ class Remote:
                 )
         os.rename(path + ".new", path)
 
-    def __get_credentials__(self):
+    def __get_credentials__(self) -> Credentials:
         """
         Gets valid user credentials from storage.
 
@@ -570,7 +603,9 @@ class Remote:
         return credentials
 
     @__require_auth__
-    def update(self, gmsg, nmsg, last_hist, force):
+    def update(
+        self, gmsg: dict[str, Any], nmsg: notmuch2.Message, last_hist: int, force: bool
+    ) -> HttpRequest | None:
         """
         Gets a message and checks which labels it should add and which to delete, returns a
         operation which can be submitted in a batch.
@@ -686,7 +721,9 @@ class Remote:
             return None
 
     @__require_auth__
-    def __push_tags__(self, gid, add, rem):
+    def __push_tags__(
+        self, gid: str, add: Iterable[str], rem: Iterable[str]
+    ) -> HttpRequest:
         """
         Push message changes
         """
@@ -714,7 +751,11 @@ class Remote:
         )
 
     @__require_auth__
-    def push_changes(self, actions, cb):
+    def push_changes(
+        self,
+        actions: Sequence[HttpRequest],
+        cb: Callable[[dict[str, Any]], None],
+    ) -> None:
         """
         Push label changes
         """
@@ -728,7 +769,7 @@ class Remote:
         # How many requests with the current delay returned ok.
         user_rate_ok = 0
 
-        def _cb(rid, resp, excep):
+        def _cb(rid: str, resp: dict[str, Any], excep: Exception | None) -> None:
             nonlocal j
             if excep is not None:
                 if (
@@ -812,7 +853,7 @@ class Remote:
                     raise Remote.BatchException("cannot reduce request any further")
 
     @__require_auth__
-    def __create_label__(self, l):
+    def __create_label__(self, l: str) -> tuple[str | None, str | None]:
         """
         Creates a new label
 
@@ -855,7 +896,7 @@ class Remote:
             return (None, None)
 
     @__require_auth__
-    def send(self, message, threadId=None):
+    def send(self, message: bytes, threadId: str | None = None) -> dict[str, Any]:
         """
         Send message
 
@@ -867,19 +908,19 @@ class Remote:
         """
         import base64
 
-        message = {"raw": base64.urlsafe_b64encode(message).decode()}
+        body = {"raw": base64.urlsafe_b64encode(message).decode()}
 
         if threadId is not None:
-            message["threadId"] = threadId
+            body["threadId"] = threadId
 
         return (
             self.service.users()
             .messages()
-            .send(userId=self.account, body=message)
+            .send(userId=self.account, body=body)
             .execute()
         )
 
-    def print_changes(self, changes):
+    def print_changes(self, changes: str) -> None:
         if self.dry_run:
             print("(dry-run) " + changes)
         elif self.verbose:

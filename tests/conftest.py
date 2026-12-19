@@ -5,7 +5,7 @@ class MockGmi:
     dry_run = False
     verbose = False
 
-    def __init__(self):
+    def __init__(self) -> None:
         pass
 
 

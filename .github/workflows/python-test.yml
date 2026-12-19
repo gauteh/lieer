@@ -39,6 +39,9 @@ jobs:
     - name: Lint with ruff
       run: |
         uv run ruff check --output-format=github .
+    - name: Typecheck with ty
+      run: |
+        uv run ty check --output-format=github
     - name: Test with pytest
       run: |
         uv run pytest -v tests

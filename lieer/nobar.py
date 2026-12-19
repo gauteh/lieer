@@ -17,12 +17,30 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+from __future__ import annotations
+
 import time
 from math import floor
+from typing import TYPE_CHECKING, Generic, TypeVar
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from typing_extensions import Self
+
+T = TypeVar("T")
 
 
-class tqdm:
-    def __init__(self, iterable=None, leave=True, total=None, desc="", *args, **kwargs):
+class tqdm(Generic[T]):
+    def __init__(
+        self,
+        iterable: Iterable[T] | None = None,
+        leave: bool = True,
+        total: int | None = None,
+        desc: str = "",
+        *args: object,
+        **kwargs: object,
+    ) -> None:
         self.desc = desc
         self.args = args
         self.kwargs = kwargs
@@ -38,7 +56,7 @@ class tqdm:
         if iterable is not None:
             self.iterable = (i for i in iterable)
 
-    def __next__(self):
+    def __next__(self) -> T:
         if self.iterable is not None:
             self.update(1)
 
@@ -50,10 +68,10 @@ class tqdm:
         else:
             raise StopIteration
 
-    def __iter__(self):
+    def __iter__(self) -> Self:
         return self
 
-    def update(self, n, *args):
+    def update(self, n: int, *args: object) -> None:
         self.it += n
 
         INTERVAL = 10
@@ -61,14 +79,14 @@ class tqdm:
         if self.it % INTERVAL == 0:
             print(".", end="", flush=True)
 
-    def set_description(self, *args, **kwargs):
+    def set_description(self, *args: object, **kwargs: object) -> None:
         pass
 
-    def close(self):
+    def close(self) -> None:
         self.end = time.perf_counter()
         print("done:", self.it, "its in", self.pp_duration(self.end - self.start))
 
-    def pp_duration(self, d=None):
+    def pp_duration(self, d: float) -> str:
         dys = floor(d / (24 * 60 * 60))
         d = d - (dys * 24 * 60 * 60)
 
