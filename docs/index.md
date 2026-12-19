@@ -84,7 +84,15 @@ This assumes your root mail folder is in `~/.mail` and that this folder is _alre
 
    `gmi init` will now open your browser and request limited access to your e-mail.
 
-   > The access token is stored in `.credentials.gmailieer.json` in the local mail repository.
+   The access token is stored in `.credentials.gmailieer.json` in the local mail repository.
+
+   To keep the cleartext token out of the repository, pass `--credential-store keyring` to `gmi init` or `gmi auth` to store the token in your system's keyring.
+   Both keyring entries are stored under the account name:
+   - the `client_secret.json` passed with `-c` in the service `lieer`, so later runs of `gmi auth` need no `-c`, and
+   - the token in the service `lieer-token`.
+
+   `gmi set --credential-store keyring|file` moves an existing repository's token between the two.
+   You can also add the client secret yourself, e.g. on macOS: `security add-generic-password -s lieer -a your.email@gmail.com -w "$(cat client_secret.json)"`.
 
 5. You're now set up, and you can do the initial pull.
 
@@ -278,6 +286,7 @@ Lieer no longer ships with default OAuth 2 credentials (see [#293](https://githu
 3. [Configure the OAuth consent screen](https://console.cloud.google.com/apis/credentials/consent), which involves naming your application (e.g. "Lieer Gmail Access") and setting other app-related metadata, most of which will be shown when you visit the OAuth 2 consent screen to give Lieer access to your Gmail account.
     - The important piece is to make sure to configure the `https://mail.google.com/` scope for your application, otherwise Lieer won't be able to access the Gmail API on your behalf.
     - You **don't** need to verify your application, you'll just get a scary warning about unverified applications when you go through the OAuth 2 flow, which you can safely ignore.
+    - Under [Audience](https://console.cloud.google.com/auth/audience), add the Gmail accounts you will use with Lieer as test users; while the app is in testing, Google refuses authorization for any other account.
 4. [Create the OAuth 2 credentials](https://console.cloud.google.com/apis/credentials) by selecting 'Create Credentials' > 'OAuth client ID'.
     - For `Application type`, select `Desktop app`
     - For `Name`, name it `Lieer` or `gmi client` or something you'll recognize
