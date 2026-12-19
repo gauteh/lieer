@@ -27,7 +27,7 @@ import googleapiclient.errors
 import notmuch2
 
 from .local import Local
-from .remote import Remote
+from .remote import DEFAULT_AUTH_HOST_NAME, DEFAULT_AUTH_HOST_PORTS, Remote
 
 
 class Gmailieer:
@@ -269,19 +269,17 @@ class Gmailieer:
             "-f", "--force", action="store_true", default=False, help="Re-authorize"
         )
 
-        # These are taken from oauth2lib/tools.py for compatibility with its
-        # run_flow() method used during oauth
         parser_auth.add_argument(
             "--auth-host-name",
-            default="localhost",
+            default=DEFAULT_AUTH_HOST_NAME,
             help="Hostname when running a local web server",
         )
         parser_auth.add_argument(
             "--auth-host-port",
-            default=[8080, 8090],
+            default=DEFAULT_AUTH_HOST_PORTS,
             type=int,
             nargs="*",
-            help="Port web server should listen on",
+            help="Ports to try in turn for the local web server, before falling back to any free port",
         )
         parser_auth.add_argument(
             "--noauth_local_webserver",
@@ -454,6 +452,8 @@ class Gmailieer:
     def authorize(self, args):
         print("authorizing..")
         self.setup(args, False, True)
+        self.remote.auth_host_name = args.auth_host_name
+        self.remote.auth_host_ports = args.auth_host_port
         self.remote.authorize(args.force)
 
     def setup(self, args, dry_run=False, load=False, block=False):
