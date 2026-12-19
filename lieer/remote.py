@@ -15,6 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import errno
 import json
 import os
 import time
@@ -25,6 +26,9 @@ from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
+
+DEFAULT_AUTH_HOST_NAME = "localhost"
+DEFAULT_AUTH_HOST_PORTS = [8080, 8090]
 
 
 class Remote:
@@ -109,6 +113,8 @@ class Remote:
         assert g.local.loaded, "local repository must be loaded!"
 
         self.CLIENT_SECRET_FILE = g.credentials_file
+        self.auth_host_name = DEFAULT_AUTH_HOST_NAME
+        self.auth_host_ports = DEFAULT_AUTH_HOST_PORTS
         self.account = g.local.config.account
         self.dry_run = g.dry_run
         self.verbose = g.verbose
@@ -557,7 +563,7 @@ class Remote:
                 flow = InstalledAppFlow.from_client_secrets_file(
                     self.CLIENT_SECRET_FILE, self.SCOPES
                 )
-                credentials = flow.run_local_server()
+                credentials = self.__run_local_server__(flow)
                 self.__store_credentials__(credential_path, credentials)
 
             else:
@@ -568,6 +574,26 @@ class Remote:
                 )
 
         return credentials
+
+    def __run_local_server__(self, flow):
+        # Another service may hold a configured port, so fall back to port 0,
+        # which lets the OS pick any free port. Desktop OAuth clients accept
+        # any loopback port. Trying the configured ports first keeps headless
+        # sign-in recipes that expect a known port working.
+        for port in self.auth_host_ports:
+            credentials = self.__try_local_server_port__(flow, port)
+            if credentials:
+                return credentials
+        return flow.run_local_server(host=self.auth_host_name, port=0)
+
+    def __try_local_server_port__(self, flow, port):
+        try:
+            return flow.run_local_server(host=self.auth_host_name, port=port)
+        except OSError as e:
+            if e.errno != errno.EADDRINUSE:
+                raise
+            print(f"auth: port {port} is in use, trying the next one")
+            return None
 
     @__require_auth__
     def update(self, gmsg, nmsg, last_hist, force):

@@ -1,3 +1,5 @@
+import errno
+
 import pytest
 
 import lieer
@@ -133,3 +135,18 @@ def test_refresh_with_deleted_client_explains(monkeypatch, tmp_path):
     r = lieer.Remote(g)
     with pytest.raises(lieer.Remote.GenericException, match="gmi auth -f -c"):
         r.authorize()
+
+
+def test_auth_falls_back_to_a_free_port():
+    tried = []
+
+    class BusyFlow:
+        def run_local_server(self, host, port):
+            tried.append(port)
+            if port:
+                raise OSError(errno.EADDRINUSE, "Address already in use")
+            return "credentials"
+
+    r = lieer.Remote(MockRemoteGmi())
+    assert r.__run_local_server__(BusyFlow()) == "credentials"
+    assert tried == [8080, 8090, 0]
