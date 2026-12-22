@@ -838,7 +838,7 @@ class Gmailieer:
         # about how much memory this will take. this is just a list of some
         # simple metadata like message ids.
         message_gids = []
-        last_id = self.remote.get_current_history_id(self.local.state.last_historyId)
+        last_id = self.remote.get_mailbox_history_id()
 
         resume_file = os.path.join(self.local.wd, ".resume-pull.gmailieer.json")
 

@@ -1,3 +1,5 @@
+from unittest.mock import Mock
+
 import pytest
 
 import lieer
@@ -57,6 +59,30 @@ def remote_with_pages(pages, ignore_empty_history):
     r.authorized = True
     r.service = MockService(MockHistory(pages))
     return r
+
+
+def test_get_mailbox_history_id():
+    r = remote_with_pages({}, False)
+    r.account = "user@example.com"
+    r.service = Mock()
+    users = r.service.users.return_value
+    users.getProfile.return_value.execute.return_value = {"historyId": "42"}
+    assert r.get_mailbox_history_id() == 42
+    users.getProfile.assert_called_once_with(userId="user@example.com")
+    users.messages.assert_not_called()
+    users.history.assert_not_called()
+
+
+def test_get_mailbox_history_id_errors():
+    r = remote_with_pages({}, False)
+    r.service = Mock()
+    execute = r.service.users.return_value.getProfile.return_value.execute
+    execute.side_effect = [{}, RuntimeError("boom")]
+    msg = "no historyId field returned"
+    with pytest.raises(lieer.Remote.GenericException, match=msg):
+        r.get_mailbox_history_id()
+    with pytest.raises(RuntimeError, match="boom"):
+        r.get_mailbox_history_id()
 
 
 def test_history_follows_pages():

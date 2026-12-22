@@ -165,6 +165,14 @@ class Remote:
         return self.labels
 
     @__require_auth__
+    def get_mailbox_history_id(self):
+        """Get the current mailbox history id."""
+        results = self.service.users().getProfile(userId=self.account).execute()
+        if "historyId" in results:
+            return int(results["historyId"])
+        raise Remote.GenericException("no historyId field returned")
+
+    @__require_auth__
     def get_current_history_id(self, start):
         """
         Get the current history id of the mailbox
