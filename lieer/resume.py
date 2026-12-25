@@ -15,20 +15,26 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+from __future__ import annotations
+
 import json
 import os
 import tempfile
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 
 class ResumePull:
-    lastId = None
+    lastId: int
     version = None
     VERSION = 1
 
-    meta_fetched = None
+    meta_fetched: list[str]
 
     @staticmethod
-    def load(resume_file):
+    def load(resume_file: str) -> ResumePull:
         """
         Construct from existing resume
         """
@@ -51,19 +57,19 @@ class ResumePull:
         return r
 
     @staticmethod
-    def new(resume_file, lastId):
+    def new(resume_file: str, lastId: int) -> ResumePull:
         r = ResumePull(resume_file, lastId)
         r.meta_fetched = []
         r.save()
 
         return r
 
-    def __init__(self, resume_file, lastId):
+    def __init__(self, resume_file: str, lastId: int) -> None:
         self.resume_file = resume_file
         self.lastId = lastId
         self.meta_fetched = []
 
-    def update(self, fetched):
+    def update(self, fetched: Iterable[str]) -> None:
         """
         fetched: new messages with metadata fetched
         """
@@ -71,7 +77,7 @@ class ResumePull:
         self.meta_fetched = list(set(self.meta_fetched))
         self.save()
 
-    def save(self):
+    def save(self) -> None:
         j = {
             "version": self.VERSION,
             "lastId": self.lastId,
@@ -88,5 +94,5 @@ class ResumePull:
 
             os.rename(fd.name, self.resume_file)
 
-    def delete(self):
+    def delete(self) -> None:
         os.unlink(self.resume_file)

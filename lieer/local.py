@@ -15,6 +15,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+from __future__ import annotations
+
 import base64
 import errno
 import fcntl
@@ -23,14 +25,21 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import notmuch2
 
-from .remote import Remote
+from .remote import CredentialStore, Remote
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from typing import Any
+
+    from .gmailieer import Gmailieer
 
 
 class Local:
-    wd = None
+    wd: str
     loaded = False
 
     # NOTE: Update README when changing this map.
@@ -80,7 +89,7 @@ class Local:
         "voicemail",
     }
 
-    def update_translation(self, remote, local):
+    def update_translation(self, remote: str, local: str) -> None:
         """
         Convenience function to ensure both maps (remote -> local and local -> remote)
         get updated when you update a translation.
@@ -90,7 +99,9 @@ class Local:
         self.translate_labels[remote] = local
         self.labels_translate = {v: k for k, v in self.translate_labels.items()}
 
-    def update_translation_list_with_overlay(self, translation_list_overlay):
+    def update_translation_list_with_overlay(
+        self, translation_list_overlay: list[str]
+    ) -> None:
         """
         Takes a list with an even number of items. The list is interpreted as a list of pairs
         of (remote, local), where each member of each pair is a string. Each pair is added to the
@@ -121,19 +132,21 @@ class Local:
         pass
 
     class Config:
-        replace_slash_with_dot = False
-        account = None
-        timeout = 10 * 60
-        drop_non_existing_label = False
-        ignore_empty_history = False
-        ignore_tags = None
-        ignore_remote_labels = None
-        remove_local_messages = True
-        file_extension = None
-        local_trash_tag = "trash"
-        translation_list_overlay = None
+        json: dict[str, Any]
+        replace_slash_with_dot: bool = False
+        account: str
+        timeout: float = 10 * 60
+        drop_non_existing_label: bool = False
+        ignore_empty_history: bool = False
+        ignore_tags: set[str]
+        ignore_remote_labels: set[str]
+        remove_local_messages: bool = True
+        file_extension: str = ""
+        local_trash_tag: str = "trash"
+        translation_list_overlay: list[str]
+        credential_store: CredentialStore = CredentialStore.FILE
 
-        def __init__(self, config_f):
+        def __init__(self, config_f: str) -> None:
             self.config_f = config_f
 
             if os.path.exists(self.config_f):
@@ -163,8 +176,11 @@ class Local:
             self.translation_list_overlay = self.json.get(
                 "translation_list_overlay", []
             )
+            self.credential_store = CredentialStore(
+                self.json.get("credential_store", CredentialStore.FILE.value)
+            )
 
-        def write(self):
+        def write(self) -> None:
             self.json = {}
 
             self.json["replace_slash_with_dot"] = self.replace_slash_with_dot
@@ -178,6 +194,7 @@ class Local:
             self.json["file_extension"] = self.file_extension
             self.json["local_trash_tag"] = self.local_trash_tag
             self.json["translation_list_overlay"] = self.translation_list_overlay
+            self.json["credential_store"] = self.credential_store.value
 
             if os.path.exists(self.config_f):
                 shutil.copyfile(self.config_f, self.config_f + ".bak")
@@ -188,31 +205,35 @@ class Local:
                 json.dump(self.json, fd)
                 os.rename(fd.name, self.config_f)
 
-        def set_account(self, a):
+        def set_account(self, a: str) -> None:
             self.account = a
             self.write()
 
-        def set_timeout(self, t):
+        def set_timeout(self, t: float) -> None:
             self.timeout = t
             self.write()
 
-        def set_replace_slash_with_dot(self, r):
+        def set_replace_slash_with_dot(self, r: bool) -> None:
             self.replace_slash_with_dot = r
             self.write()
 
-        def set_drop_non_existing_label(self, r):
+        def set_credential_store(self, store: CredentialStore) -> None:
+            self.credential_store = store
+            self.write()
+
+        def set_drop_non_existing_label(self, r: bool) -> None:
             self.drop_non_existing_label = r
             self.write()
 
-        def set_ignore_empty_history(self, r):
+        def set_ignore_empty_history(self, r: bool) -> None:
             self.ignore_empty_history = r
             self.write()
 
-        def set_remove_local_messages(self, r):
+        def set_remove_local_messages(self, r: bool) -> None:
             self.remove_local_messages = r
             self.write()
 
-        def set_ignore_tags(self, t):
+        def set_ignore_tags(self, t: str) -> None:
             if len(t.strip()) == 0:
                 self.ignore_tags = set()
             else:
@@ -220,7 +241,7 @@ class Local:
 
             self.write()
 
-        def set_ignore_remote_labels(self, t):
+        def set_ignore_remote_labels(self, t: str) -> None:
             if len(t.strip()) == 0:
                 self.ignore_remote_labels = set()
             else:
@@ -228,7 +249,7 @@ class Local:
 
             self.write()
 
-        def set_file_extension(self, t):
+        def set_file_extension(self, t: str) -> None:
             try:
                 with tempfile.NamedTemporaryFile(
                     dir=os.path.dirname(self.config_f), suffix=t
@@ -243,7 +264,7 @@ class Local:
                 )
                 raise
 
-        def set_local_trash_tag(self, t):
+        def set_local_trash_tag(self, t: str) -> None:
             if "," in t:
                 print(
                     "The local_trash_tag must be a single tag, not a list.  Commas are not allowed."
@@ -252,7 +273,7 @@ class Local:
             self.local_trash_tag = t.strip() or "trash"
             self.write()
 
-        def set_translation_list_overlay(self, t):
+        def set_translation_list_overlay(self, t: str) -> None:
             if len(t.strip()) == 0:
                 self.translation_list_overlay = []
             else:
@@ -273,7 +294,7 @@ class Local:
         # this is the last modification id of the notmuch db when the previous push was completed.
         lastmod = 0
 
-        def __init__(self, state_f, config):
+        def __init__(self, state_f: str, config: Local.Config) -> None:
             self.state_f = state_f
 
             # True if config file contains state keys and should be migrated.
@@ -307,7 +328,7 @@ class Local:
                 self.write()
                 config.write()
 
-        def write(self):
+        def write(self) -> None:
             self.json = {}
 
             self.json["last_historyId"] = self.last_historyId
@@ -322,16 +343,16 @@ class Local:
                 json.dump(self.json, fd)
                 os.rename(fd.name, self.state_f)
 
-        def set_last_history_id(self, hid):
+        def set_last_history_id(self, hid: int) -> None:
             self.last_historyId = hid
             self.write()
 
-        def set_lastmod(self, m):
+        def set_lastmod(self, m: int) -> None:
             self.lastmod = m
             self.write()
 
     # we are in the class "Local"; this is the Local instance constructor
-    def __init__(self, g):
+    def __init__(self, g: Gmailieer) -> None:
         self.gmailieer = g
         self.wd = os.getcwd()
         self.dry_run = g.dry_run
@@ -349,7 +370,7 @@ class Local:
         self.translate_labels = Local.translate_labels_default.copy()
         self.labels_translate = Local.labels_translate_default.copy()
 
-    def load_repository(self, block=False):
+    def load_repository(self, block: bool = False) -> None:
         """
         Loads the current local repository
 
@@ -412,7 +433,7 @@ class Local:
 
         self.loaded = True
 
-    def __load_cache__(self):
+    def __load_cache__(self) -> None:
         ## The Cache:
         ##
         ## this cache is used to know which messages we have a physical copy of.
@@ -431,12 +452,13 @@ class Local:
         # exclude files that are unlikely to be real message files
         self.files = [f for f in self.files if os.path.basename(f)[0] != "."]
 
-        self.gids = {}
+        self.gids: dict[str, str] = {}
         for f in self.files:
             m = self.__filename_to_gid__(os.path.basename(f))
-            self.gids[m] = f
+            if m is not None:
+                self.gids[m] = f
 
-    def initialize_repository(self, replace_slash_with_dot, account):
+    def initialize_repository(self, replace_slash_with_dot: bool, account: str) -> None:
         """
         Sets up a local repository
         """
@@ -461,15 +483,17 @@ class Local:
         os.makedirs(os.path.join(self.md, "new"))
         os.makedirs(os.path.join(self.md, "tmp"))
 
-    def has(self, m):
+    def has(self, m: str) -> bool:
         """Check whether we have message id"""
         return m in self.gids
 
-    def contains(self, fname):
+    def contains(self, fname: str | os.PathLike[str]) -> bool:
         """Check whether message file exists is in repository"""
         return Path(self.md) in Path(fname).parents
 
-    def __update_cache__(self, nmsg, old=None):
+    def __update_cache__(
+        self, nmsg: notmuch2.Message, old: tuple[str, str] | None = None
+    ) -> None:
         """
         Update cache with filenames from nmsg, removing the old:
 
@@ -495,10 +519,13 @@ class Local:
                 # the last matching file will be used in the gids map.
 
                 _m = self.__filename_to_gid__(new_f.name)
-                self.gids[_m] = os.path.join(new_f.parent.name, new_f.name)
+                if _m is not None:
+                    self.gids[_m] = os.path.join(new_f.parent.name, new_f.name)
                 self.files.append(os.path.join(new_f.parent.name, new_f.name))
 
-    def messages_to_gids(self, msgs):
+    def messages_to_gids(
+        self, msgs: Iterable[notmuch2.Message]
+    ) -> tuple[list[notmuch2.Message], list[str]]:
         """
         Gets GIDs from a list of NotmuchMessages, the returned list of tuples may contain
         the same NotmuchMessage several times for each matching file. Files outside the
@@ -518,7 +545,7 @@ class Local:
 
         return (messages, gids)
 
-    def __filename_to_gid__(self, fname):
+    def __filename_to_gid__(self, fname: str) -> str | None:
         ext = ""
         if self.config.file_extension:
             ext = "." + self.config.file_extension
@@ -533,7 +560,7 @@ class Local:
             )
             return None
 
-    def __make_maildir_name__(self, m, labels):
+    def __make_maildir_name__(self, m: str, labels: Iterable[str]) -> str:
         # https://cr.yp.to/proto/maildir.html
         ext = ""
         if self.config.file_extension:
@@ -560,7 +587,7 @@ class Local:
 
         return p + info
 
-    def remove(self, gid, db):
+    def remove(self, gid: str, db: notmuch2.Database) -> None:
         """
         Remove message from local store
         """
@@ -591,7 +618,7 @@ class Local:
             self.files.remove(ffname)
             self.gids.pop(gid)
 
-    def store(self, m, db):
+    def store(self, m: dict[str, Any], db: notmuch2.Database) -> None:
         """
         Store message in local store
         """
@@ -635,7 +662,9 @@ class Local:
         # add to notmuch
         self.update_tags(m, p, db)
 
-    def update_tags(self, m, fname, db):
+    def update_tags(
+        self, m: dict[str, Any], fname: str | None, db: notmuch2.Database
+    ) -> bool:
         # make sure notmuch tags reflect gmail labels
         gid = m["id"]
         glabels = m.get("labelIds", [])
@@ -742,7 +771,7 @@ class Local:
             else:
                 return False
 
-    def print_changes(self, changes):
+    def print_changes(self, changes: str) -> None:
         if self.dry_run:
             print("(dry-run) " + changes)
         elif self.verbose:

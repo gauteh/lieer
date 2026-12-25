@@ -18,24 +18,48 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+from __future__ import annotations
+
 import argparse
 import os
 import sys
+from typing import TYPE_CHECKING
 
 import googleapiclient
 import googleapiclient.errors
 import notmuch2
 
 from .local import Local
-from .remote import Remote
+from .remote import CredentialStore, Remote
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+    from typing import Any
+
+    import tqdm as tqdm_mod
+
+    from . import nobar
+    from .resume import ResumePull
+
+# Progress bar class; bound in `Gmailieer.setup` to either `tqdm.tqdm` or `.nobar.tqdm`.
+tqdm: type[tqdm_mod.tqdm] | type[nobar.tqdm]
 
 
 class Gmailieer:
     cwd = None
 
-    def main(self):
+    def main(self) -> None:
         parser = argparse.ArgumentParser("gmi")
         self.parser = parser
+
+        credential_store = argparse.ArgumentParser(add_help=False)
+        credential_store.add_argument(
+            "--credential-store",
+            type=CredentialStore,
+            choices=list(CredentialStore),
+            default=None,
+            help="Where to keep the OAuth token: 'file' (.credentials.gmailieer.json in the repository, the default) or 'keyring' (macOS Keychain, or a Secret Service provider such as GNOME Keyring or KeePassXC via org.freedesktop.secrets)",
+        )
 
         common = argparse.ArgumentParser(add_help=False)
         common.add_argument("-C", "--path", type=str, default=None, help="path")
@@ -260,7 +284,7 @@ class Gmailieer:
         # auth
         parser_auth = subparsers.add_parser(
             "auth",
-            parents=[common],
+            parents=[common, credential_store],
             description="authorize",
             help="authorize lieer with your GMail account",
         )
@@ -295,7 +319,7 @@ class Gmailieer:
         # init
         parser_init = subparsers.add_parser(
             "init",
-            parents=[common],
+            parents=[common, credential_store],
             description="initialize",
             help="initialize local e-mail repository and authorize",
         )
@@ -322,7 +346,7 @@ class Gmailieer:
         parser_set = subparsers.add_parser(
             "set",
             description="set option",
-            parents=[common],
+            parents=[common, credential_store],
             help="set options for repository",
         )
 
@@ -429,9 +453,11 @@ class Gmailieer:
             print(e, file=sys.stderr)
             sys.exit(7)
 
-    def initialize(self, args):
+    def initialize(self, args: argparse.Namespace) -> None:
         self.setup(args, False)
         self.local.initialize_repository(args.replace_slash_with_dot, args.account)
+        if args.credential_store is not None:
+            self.local.config.set_credential_store(args.credential_store)
 
         if not args.no_auth:
             self.local.load_repository()
@@ -451,12 +477,20 @@ class Gmailieer:
                 print("")
                 raise
 
-    def authorize(self, args):
+    def authorize(self, args: argparse.Namespace) -> None:
         print("authorizing..")
         self.setup(args, False, True)
+        if args.credential_store is not None:
+            self.remote.migrate_credential_store(args.credential_store)
         self.remote.authorize(args.force)
 
-    def setup(self, args, dry_run=False, load=False, block=False):
+    def setup(
+        self,
+        args: argparse.Namespace,
+        dry_run: bool = False,
+        load: bool = False,
+        block: bool = False,
+    ) -> None:
         global tqdm
 
         # common options
@@ -500,7 +534,7 @@ class Gmailieer:
             self.local.load_repository(block)
             self.remote = Remote(self)
 
-    def sync(self, args):
+    def sync(self, args: argparse.Namespace) -> None:
         self.setup(args, args.dry_run, True)
         self.force = args.force
         self.limit = args.limit
@@ -517,7 +551,7 @@ class Gmailieer:
         # resolving any conflicts.
         self.pull(args, True)
 
-    def push(self, args, setup=False):
+    def push(self, args: argparse.Namespace, setup: bool = False) -> None:
         if not setup:
             self.setup(args, args.dry_run, True)
 
@@ -548,7 +582,7 @@ class Gmailieer:
             remote_messages = []
             self.bar_create(leave=True, total=len(gids), desc="receiving metadata")
 
-            def _got_msgs(ms):
+            def _got_msgs(ms: list[dict[str, Any]]) -> None:
                 for m in ms:
                     self.bar_update(1)
                     remote_messages.append(m)
@@ -589,7 +623,7 @@ class Gmailieer:
                 )
                 changed = 0
 
-                def cb(_):
+                def cb(_: dict[str, Any]) -> None:
                     nonlocal changed
                     self.bar_update(1)
                     changed += 1
@@ -619,7 +653,7 @@ class Gmailieer:
             f"remote historyId: {self.remote.get_current_history_id(self.local.state.last_historyId)}"
         )
 
-    def pull(self, args, setup=False):
+    def pull(self, args: argparse.Namespace, setup: bool = False) -> None:
         if not setup:
             self.setup(args, args.dry_run, True)
 
@@ -651,9 +685,9 @@ class Gmailieer:
             )
             self.partial_pull()
 
-    def partial_pull(self):
+    def partial_pull(self) -> None:
         # get history
-        bar = None
+        bar_created = False
         history = []
         last_id = self.remote.get_current_history_id(self.local.state.last_historyId)
 
@@ -661,8 +695,9 @@ class Gmailieer:
             for hist in self.remote.get_history_since(self.local.state.last_historyId):
                 history.extend(hist)
 
-                if bar is None:
+                if not bar_created:
                     self.bar_create(leave=True, desc="fetching changes")
+                    bar_created = True
 
                 self.bar_update(len(hist))
 
@@ -682,7 +717,7 @@ class Gmailieer:
             raise
 
         finally:
-            if bar is not None:
+            if bar_created:
                 self.bar_close()
 
         # figure out which changes need to be applied
@@ -698,13 +733,13 @@ class Gmailieer:
         # or added after the label change it will be removed from
         # this list.
 
-        def remove_from_all(m):
+        def remove_from_all(m: dict[str, Any]) -> None:
             nonlocal added_messages, deleted_messages, labels_changed
             remove_from_list(deleted_messages, m)
             remove_from_list(labels_changed, m)
             remove_from_list(added_messages, m)
 
-        def remove_from_list(lst, m):
+        def remove_from_list(lst: list[dict[str, Any]], m: dict[str, Any]) -> bool:
             e = next((e for e in lst if e["id"] == m["id"]), None)
             if e is not None:
                 lst.remove(e)
@@ -713,8 +748,6 @@ class Gmailieer:
 
         if len(history) > 0:
             self.bar_create(total=len(history), leave=True, desc="resolving changes")
-        else:
-            bar = None
 
         for h in history:
             if "messagesAdded" in h:
@@ -778,7 +811,7 @@ class Gmailieer:
 
             self.bar_update(1)
 
-        if bar:
+        if len(history) > 0:
             self.bar_close()
 
         changed = False
@@ -828,7 +861,7 @@ class Gmailieer:
         if last_id > 0:
             self.vprint(f"current historyId: {last_id}")
 
-    def full_pull(self):
+    def full_pull(self) -> None:
         total = 1
 
         self.bar_create(leave=True, total=total, desc="fetching messages")
@@ -840,7 +873,7 @@ class Gmailieer:
         message_gids = []
         last_id = self.remote.get_current_history_id(self.local.state.last_historyId)
 
-        resume_file = os.path.join(self.local.wd, ".resume-pull.gmailieer.json")
+        resume_file = os.path.join(str(self.local.wd), ".resume-pull.gmailieer.json")
 
         if not self.resume:
             if os.path.exists(resume_file):
@@ -939,7 +972,12 @@ class Gmailieer:
                 "pull: note that local changes made in the interim might be ignored in the next push"
             )
 
-    def get_meta(self, msgids, previous=None, resume=False):
+    def get_meta(
+        self,
+        msgids: Sequence[str],
+        previous: ResumePull | None = None,
+        resume: bool = False,
+    ) -> None:
         """
         Only gets the minimal message objects in order to check if labels are up-to-date.
 
@@ -947,7 +985,11 @@ class Gmailieer:
         """
 
         if len(msgids) > 0:
-            total = len(msgids) + len(previous.meta_fetched) if resume else len(msgids)
+            total = (
+                len(msgids) + len(previous.meta_fetched)
+                if resume and previous is not None
+                else len(msgids)
+            )
 
             self.bar_create(leave=True, total=total, desc="receiving metadata")
 
@@ -955,7 +997,7 @@ class Gmailieer:
                 self.bar_update(len(previous.meta_fetched))
 
             # opening db for whole metadata sync
-            def _got_msgs(ms):
+            def _got_msgs(ms: list[dict[str, Any]]) -> None:
                 with notmuch2.Database(mode=notmuch2.Database.MODE.READ_WRITE) as db:
                     for m in ms:
                         self.bar_update(1)
@@ -972,7 +1014,7 @@ class Gmailieer:
         else:
             self.vprint("receiving metadata: everything up-to-date.")
 
-    def get_content(self, msgids):
+    def get_content(self, msgids: Iterable[str]) -> list[str]:
         """
         Get the full email source of the messages that we do not already have
 
@@ -989,7 +1031,7 @@ class Gmailieer:
                 leave=True, total=len(need_content), desc="receiving content"
             )
 
-            def _got_msgs(ms):
+            def _got_msgs(ms: list[dict[str, Any]]) -> None:
                 # opening db per message batch since it takes some time to download each one
                 with notmuch2.Database(mode=notmuch2.Database.MODE.READ_WRITE) as db:
                     for m in ms:
@@ -1005,7 +1047,7 @@ class Gmailieer:
 
         return need_content
 
-    def load_resume(self, f, lastid):
+    def load_resume(self, f: str, lastid: int) -> ResumePull:
         """
         Load a previous incomplete pull from resume file or create new resume file.
         """
@@ -1020,7 +1062,7 @@ class Gmailieer:
         else:
             return ResumePull.new(f, lastid)
 
-    def send(self, args):
+    def send(self, args: argparse.Namespace) -> None:
         self.setup(args, args.dry_run, True, args.blocking)
         self.remote.get_labels()
 
@@ -1029,7 +1071,7 @@ class Gmailieer:
         # check if in-reply-to is set and find threadId
         threadId = None
 
-        import email
+        import email.utils
 
         eml = email.message_from_bytes(msg)
 
@@ -1106,12 +1148,15 @@ class Gmailieer:
         else:
             self.vprint("message sent successfully: dry-run")
 
-    def set(self, args):
+    def set(self, args: argparse.Namespace) -> None:
         args.credentials = ""  # for setup()
         self.setup(args, False, True)
 
         if args.timeout is not None:
             self.local.config.set_timeout(args.timeout)
+
+        if args.credential_store is not None:
+            self.remote.migrate_credential_store(args.credential_store)
 
         if args.replace_slash_with_dot:
             self.local.config.set_replace_slash_with_dot(args.replace_slash_with_dot)
@@ -1163,6 +1208,7 @@ class Gmailieer:
         print(f"historyId .........: {self.local.state.last_historyId}")
         print(f"lastmod ...........: {self.local.state.lastmod}")
         print(f"Timeout ...........: {self.local.config.timeout:f}")
+        print(f"Credential store ..: {self.local.config.credential_store}")
         print(f"File extension ....: {self.local.config.file_extension}")
         print("Remove local messages .....:", self.local.config.remove_local_messages)
         print("Drop non existing labels...:", self.local.config.drop_non_existing_label)
@@ -1175,28 +1221,32 @@ class Gmailieer:
             "Translation list overlay ..:", self.local.config.translation_list_overlay
         )
 
-    def vprint(self, *args, **kwargs):
+    def vprint(
+        self, *args: object, sep: str | None = " ", end: str | None = "\n"
+    ) -> None:
         """
         Print unless --quiet.
         """
         if not self.args.quiet:
-            print(*args, **kwargs)
+            print(*args, sep=sep, end=end)
 
-    def bar_create(self, leave=True, total=None, desc=""):
+    def bar_create(
+        self, leave: bool = True, total: int | None = None, desc: str = ""
+    ) -> None:
         """
         Create progress bar.
         """
         if not self.args.quiet:
             self.bar = tqdm(leave=True, total=total, desc=desc)
 
-    def bar_update(self, n):
+    def bar_update(self, n: int) -> None:
         """
         Update progress bar.
         """
         if not self.args.quiet:
             self.bar.update(n)
 
-    def bar_close(self):
+    def bar_close(self) -> None:
         """
         Close progress bar.
         """

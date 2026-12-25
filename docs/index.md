@@ -84,7 +84,15 @@ This assumes your root mail folder is in `~/.mail` and that this folder is _alre
 
    `gmi init` will now open your browser and request limited access to your e-mail.
 
-   > The access token is stored in `.credentials.gmailieer.json` in the local mail repository.
+   The access token is stored in `.credentials.gmailieer.json` in the local mail repository.
+
+   To keep the cleartext token out of the repository, pass `--credential-store keyring` to `gmi init` or `gmi auth` to store the token in your system's keyring.
+   Both keyring entries are stored under the account name:
+   - the `client_secret.json` passed with `-c` in the service `lieer`, so later runs of `gmi auth` need no `-c`, and
+   - the token in the service `lieer-token`.
+
+   `gmi set --credential-store keyring|file` moves an existing repository's token between the two.
+   You can also add the client secret yourself, e.g. on macOS: `security add-generic-password -s lieer -a your.email@gmail.com -w "$(cat client_secret.json)"`.
 
 5. You're now set up, and you can do the initial pull.
 
@@ -193,7 +201,7 @@ Lieer can be configured using `gmi set`. Use without any options to get a list o
 
 **`Timeout`** is the timeout in seconds used for the HTTP connection to GMail. `0` means the forever or system error/timeout, [whichever occurs first](https://github.com/gauteh/lieer/issues/83#issuecomment-396487919).
 
-**`File extension`** is an optional argument to include the specified extension in local file names (e.g., `mbox`) which can be useful for indexing them with third-party programs.  
+**`File extension`** is an optional argument to include the specified extension in local file names (e.g., `mbox`) which can be useful for indexing them with third-party programs.
 
 *Important:* If you change this setting after synchronizing, the best case scenario is that all files will appear to not have being pulled down and will be re-downloaded (and duplicated with a different extension in the maildir). There might also be changes to tags. You should in theory be able to change it by renaming all files, but since this will update the lastmod you will get a check on all files.
 
@@ -202,11 +210,11 @@ Lieer can be configured using `gmi set`. Use without any options to get a list o
 **`Replace slash with dot`** is used to replace the sub-label separator (`/`) with a dot (`.`). I think this is easier to work with. *Important*: See note below on [changing this setting after initial sync](#changing-ignored-tags-and-translation-after-initial-sync).
 
 **`Ignore tags (local)`** can be used to specify a list of tags which should not be synced from local to remote (e.g. [`new`](#usage)). In addition to the user-configured tags these tags are ignored: `'attachment', 'encrypted', 'signed', 'passed', 'replied', 'muted', 'mute', 'todo', 'Trash', 'voicemail'`. Some are special tags in notmuch and some are unsupported by GMail. See [Caveats](#caveats) below for more explanations. *Note:* This setting expects [_translated_ tags](#translation-between-labels-and-tags).
-  
+
   *Important*: See note below on [changing this setting after initial sync](#changing-ignored-tags-and-translation-after-initial-sync).
 
 **`Ignore tags (remote)`** can be used to specify a list of tags (labels) which should not be synced from remote (GMail) to local. By default the [`CATEGORY_*` type](https://developers.google.com/gmail/api/guides/labels) labels which are mapped to the Personal/Promotions/etc tabs in the GMail interface are ignored. You can specify that no label should ignored by doing: `gmi set --ignore-tags-remote ""`. *Note:* This setting expects [_*un*translated_ tags](#translation-between-labels-and-tags).
-  
+
   *Important*: See note below on [changing this setting after initial sync](#changing-ignored-tags-and-translation-after-initial-sync).
 
 **`Local Trash Tag (local)`** can be used to set the local tag to which the remote GMail 'TRASH' label is translated.
@@ -278,6 +286,7 @@ Lieer no longer ships with default OAuth 2 credentials (see [#293](https://githu
 3. [Configure the OAuth consent screen](https://console.cloud.google.com/apis/credentials/consent), which involves naming your application (e.g. "Lieer Gmail Access") and setting other app-related metadata, most of which will be shown when you visit the OAuth 2 consent screen to give Lieer access to your Gmail account.
     - The important piece is to make sure to configure the `https://mail.google.com/` scope for your application, otherwise Lieer won't be able to access the Gmail API on your behalf.
     - You **don't** need to verify your application, you'll just get a scary warning about unverified applications when you go through the OAuth 2 flow, which you can safely ignore.
+    - Under [Audience](https://console.cloud.google.com/auth/audience), add the Gmail accounts you will use with Lieer as test users; while the app is in testing, Google refuses authorization for any other account.
 4. [Create the OAuth 2 credentials](https://console.cloud.google.com/apis/credentials) by selecting 'Create Credentials' > 'OAuth client ID'.
     - For `Application type`, select `Desktop app`
     - For `Name`, name it `Lieer` or `gmi client` or something you'll recognize
