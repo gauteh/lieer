@@ -17,14 +17,18 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
 import os
 import time
+from enum import Enum
 from typing import TYPE_CHECKING
 
 import googleapiclient
 import googleapiclient.errors
+import keyring
+import keyring.errors
 from apiclient import discovery
 from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
@@ -32,7 +36,7 @@ from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Sequence
+    from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
     from typing import Any
 
     import notmuch2
@@ -43,6 +47,16 @@ if TYPE_CHECKING:
 
     P = ParamSpec("P")
     R = TypeVar("R")
+
+
+class CredentialStore(Enum):
+    """Where the OAuth token is kept."""
+
+    FILE = "file"
+    KEYRING = "keyring"
+
+    def __str__(self) -> str:
+        return str(self.value)
 
 
 def __require_auth__(
@@ -65,6 +79,10 @@ class Remote:
     ]
     APPLICATION_NAME = "Lieer"
     CLIENT_SECRET_FILE = None
+
+    # Keyring services; both entries are stored under the account name.
+    KEYRING_CLIENT_SERVICE = "lieer"
+    KEYRING_TOKEN_SERVICE = "lieer-token"  # noqa: S105
     authorized = False
 
     # Not used, here for documentation purposes
@@ -503,12 +521,80 @@ class Remote:
 
         return result
 
+    @staticmethod
+    @contextlib.contextmanager
+    def __keyring_errors__(action: str) -> Generator[None]:
+        try:
+            yield
+        except keyring.errors.KeyringError as e:
+            raise Remote.GenericException(
+                f"error: keyring: could not {action}: {e}"
+            ) from e
+
+    def __read_stored__(self, store: CredentialStore) -> str | None:
+        """Raw JSON of the stored credentials in `store`, or None."""
+        if store is CredentialStore.KEYRING:
+            with self.__keyring_errors__("read credentials"):
+                return keyring.get_password(self.KEYRING_TOKEN_SERVICE, self.account)
+
+        path = self.gmailieer.local.credentials_f
+        if os.path.exists(path):
+            with open(path) as f:
+                return f.read()
+        return None
+
+    def __write_stored__(self, store: CredentialStore, data: str) -> None:
+        if store is CredentialStore.KEYRING:
+            with self.__keyring_errors__("write credentials"):
+                keyring.set_password(self.KEYRING_TOKEN_SERVICE, self.account, data)
+            return
+
+        path = self.gmailieer.local.credentials_f
+        # Create with restrictive permissions: this holds a refresh token.
+        fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(fd, 0o600)  # os.open() ignores the mode for an existing file
+        with os.fdopen(fd, "w") as storage:
+            storage.write(data)
+        os.rename(path + ".new", path)
+
+    def __delete_stored__(self, store: CredentialStore) -> None:
+        if store is CredentialStore.KEYRING:
+            # PasswordDeleteError means nothing was stored, which is fine.
+            nothing_stored = contextlib.suppress(keyring.errors.PasswordDeleteError)
+            with self.__keyring_errors__("remove credentials"), nothing_stored:
+                keyring.delete_password(self.KEYRING_TOKEN_SERVICE, self.account)
+            return
+
+        path = self.gmailieer.local.credentials_f
+        if os.path.exists(path):
+            os.unlink(path)
+
+    def migrate_credential_store(self, new: CredentialStore) -> None:
+        """
+        Switch the configured credential store, moving any stored credentials
+        from the old store to the new one.
+        """
+        config = self.gmailieer.local.config
+        old = config.credential_store
+        if old is new:
+            return
+
+        # Copy, switch the config, then delete.
+        # A failure at any step leaves the configured store holding the credentials.
+        data = self.__read_stored__(old)
+        if data is not None:
+            self.__write_stored__(new, data)
+        config.set_credential_store(new)
+        if data is not None:
+            self.__delete_stored__(old)
+            print(f"moved credentials from {old} to {new}")
+
     def authorize(self, reauth: bool = False) -> None:
         if reauth:
-            credential_path = self.gmailieer.local.credentials_f
-            if os.path.exists(credential_path):
+            store = self.gmailieer.local.config.credential_store
+            if self.__read_stored__(store) is not None:
                 print("reauthorizing..")
-                os.unlink(credential_path)
+                self.__delete_stored__(store)
 
         self.credentials = self.__get_credentials__()
 
@@ -519,32 +605,79 @@ class Remote:
         self.service = discovery.build("gmail", "v1", credentials=self.credentials)
         self.authorized = True
 
-    def __store_credentials__(self, path: str, credentials: Credentials) -> None:
+    def __store_credentials__(self, credentials: Credentials) -> None:
         """
         Store valid credentials in json format
         """
-        # Create with restrictive permissions: this holds a refresh token.
-        # os.open() only applies the mode when it creates the file, so also
-        # fix up a stale ".new" left behind by an interrupted run.
-        fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w") as storage:
-            try:
-                storage.write(credentials.to_json())
-            except AttributeError:
-                storage.write(
-                    json.dumps(
-                        {
-                            "token": credentials.token,
-                            "refresh_token": credentials.refresh_token,
-                            "token_uri": credentials.token_uri,
-                            "client_id": credentials.client_id,
-                            "client_secret": credentials.client_secret,
-                            "scopes": credentials.scopes,
-                        }
-                    )
+        try:
+            data = credentials.to_json()
+        except AttributeError:
+            data = json.dumps(
+                {
+                    "token": credentials.token,
+                    "refresh_token": credentials.refresh_token,
+                    "token_uri": credentials.token_uri,
+                    "client_id": credentials.client_id,
+                    "client_secret": credentials.client_secret,
+                    "scopes": credentials.scopes,
+                }
+            )
+        self.__write_stored__(self.gmailieer.local.config.credential_store, data)
+
+    @staticmethod
+    def __client_config_from_json__(raw: str) -> dict[str, Any]:
+        """
+        Parse an OAuth 2 client config, as downloaded from Google Cloud or
+        without its top-level "installed" key, into the form InstalledAppFlow
+        expects.
+        """
+        try:
+            config = json.loads(raw)
+        except json.JSONDecodeError as e:
+            raise Remote.GenericException(
+                f"error: client secret is not valid JSON: {e}"
+            ) from e
+        if not isinstance(config, dict):
+            raise Remote.GenericException("error: client secret must be a JSON object")
+        if "installed" in config or "web" in config:
+            return config
+        return {"installed": config}
+
+    def __get_client_config__(self, store: CredentialStore) -> dict[str, Any]:
+        """
+        OAuth 2 client config from the file given with -c, else (with the
+        keyring store) from the keyring. A file given with -c is also saved to
+        the keyring when using that store.
+        """
+        if self.CLIENT_SECRET_FILE is not None:
+            print("auth: using user-provided api id and secret")
+            if not os.path.exists(self.CLIENT_SECRET_FILE):
+                raise Remote.GenericException(
+                    f"error: no secret client API key file found for authentication at: {self.CLIENT_SECRET_FILE}"
                 )
-        os.rename(path + ".new", path)
+            with open(self.CLIENT_SECRET_FILE) as f:
+                config = self.__client_config_from_json__(f.read())
+            if store is CredentialStore.KEYRING:
+                with self.__keyring_errors__("write client secret"):
+                    keyring.set_password(
+                        self.KEYRING_CLIENT_SERVICE,
+                        self.account,
+                        json.dumps(config),
+                    )
+            return config
+
+        if store is CredentialStore.KEYRING:
+            with self.__keyring_errors__("read client secret"):
+                raw = keyring.get_password(self.KEYRING_CLIENT_SERVICE, self.account)
+            if raw is not None:
+                print("auth: using client secret from the keyring")
+                return self.__client_config_from_json__(raw)
+
+        raise Remote.GenericException(
+            "error: no client secret file given, create your own OAuth 2 "
+            "client and pass it with 'gmi auth -c client_secret.json', see: "
+            "https://github.com/gauteh/lieer#using-your-own-oauth-2-client"
+        )
 
     def __get_credentials__(self) -> Credentials:
         """
@@ -557,12 +690,24 @@ class Remote:
             Credentials, the obtained credential.
         """
         credentials = None
-        credential_path = self.gmailieer.local.credentials_f
+        store = self.gmailieer.local.config.credential_store
 
-        if os.path.exists(credential_path):
-            credentials = Credentials.from_authorized_user_file(
-                credential_path, self.SCOPES
-            )
+        stored = self.__read_stored__(store)
+        if stored is not None:
+            try:
+                credentials = Credentials.from_authorized_user_info(
+                    json.loads(stored), self.SCOPES
+                )
+            except ValueError as e:  # includes json.JSONDecodeError
+                where = (
+                    f"keyring entry '{self.account}' (service '{self.KEYRING_TOKEN_SERVICE}')"
+                    if store is CredentialStore.KEYRING
+                    else self.gmailieer.local.credentials_f
+                )
+                raise Remote.GenericException(
+                    f"error: stored credentials in {where} are invalid ({e}). "
+                    "Run 'gmi auth -f' to replace them"
+                ) from e
 
         if not credentials or not credentials.valid:
             if (
@@ -584,26 +729,13 @@ class Remote:
                         "https://github.com/gauteh/lieer#using-your-own-oauth-2-client"
                     ) from None
 
-            elif self.CLIENT_SECRET_FILE is not None:
-                # use user-provided client_secret
-                print("auth: using user-provided api id and secret")
-                if not os.path.exists(self.CLIENT_SECRET_FILE):
-                    raise Remote.GenericException(
-                        f"error: no secret client API key file found for authentication at: {self.CLIENT_SECRET_FILE}"
-                    )
-
-                flow = InstalledAppFlow.from_client_secrets_file(
-                    self.CLIENT_SECRET_FILE, self.SCOPES
-                )
-                credentials = flow.run_local_server()
-                self.__store_credentials__(credential_path, credentials)
-
             else:
-                raise Remote.GenericException(
-                    "error: no client secret file given, create your own OAuth 2 "
-                    "client and pass it with 'gmi auth -c client_secret.json', see: "
-                    "https://github.com/gauteh/lieer#using-your-own-oauth-2-client"
-                )
+                client_config = self.__get_client_config__(store)
+                flow = InstalledAppFlow.from_client_config(client_config, self.SCOPES)
+                # Google only issues a refresh token on a fresh consent; without
+                # one the stored credentials stop working once the token expires.
+                credentials = flow.run_local_server(prompt="consent")
+                self.__store_credentials__(credentials)
 
         return credentials
 

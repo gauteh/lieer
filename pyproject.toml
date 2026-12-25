@@ -17,6 +17,7 @@ dependencies = [
     "google-api-python-client",
     "tqdm",
     "notmuch2",
+    "keyring>=25.7,<26",
 ]
 
 [project.urls]

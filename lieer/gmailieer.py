@@ -30,7 +30,7 @@ import googleapiclient.errors
 import notmuch2
 
 from .local import Local
-from .remote import Remote
+from .remote import CredentialStore, Remote
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -51,6 +51,15 @@ class Gmailieer:
     def main(self) -> None:
         parser = argparse.ArgumentParser("gmi")
         self.parser = parser
+
+        credential_store = argparse.ArgumentParser(add_help=False)
+        credential_store.add_argument(
+            "--credential-store",
+            type=CredentialStore,
+            choices=list(CredentialStore),
+            default=None,
+            help="Where to keep the OAuth token: 'file' (.credentials.gmailieer.json in the repository, the default) or 'keyring' (macOS Keychain, or a Secret Service provider such as GNOME Keyring or KeePassXC via org.freedesktop.secrets)",
+        )
 
         common = argparse.ArgumentParser(add_help=False)
         common.add_argument("-C", "--path", type=str, default=None, help="path")
@@ -275,7 +284,7 @@ class Gmailieer:
         # auth
         parser_auth = subparsers.add_parser(
             "auth",
-            parents=[common],
+            parents=[common, credential_store],
             description="authorize",
             help="authorize lieer with your GMail account",
         )
@@ -310,7 +319,7 @@ class Gmailieer:
         # init
         parser_init = subparsers.add_parser(
             "init",
-            parents=[common],
+            parents=[common, credential_store],
             description="initialize",
             help="initialize local e-mail repository and authorize",
         )
@@ -337,7 +346,7 @@ class Gmailieer:
         parser_set = subparsers.add_parser(
             "set",
             description="set option",
-            parents=[common],
+            parents=[common, credential_store],
             help="set options for repository",
         )
 
@@ -447,6 +456,8 @@ class Gmailieer:
     def initialize(self, args: argparse.Namespace) -> None:
         self.setup(args, False)
         self.local.initialize_repository(args.replace_slash_with_dot, args.account)
+        if args.credential_store is not None:
+            self.local.config.set_credential_store(args.credential_store)
 
         if not args.no_auth:
             self.local.load_repository()
@@ -469,6 +480,8 @@ class Gmailieer:
     def authorize(self, args: argparse.Namespace) -> None:
         print("authorizing..")
         self.setup(args, False, True)
+        if args.credential_store is not None:
+            self.remote.migrate_credential_store(args.credential_store)
         self.remote.authorize(args.force)
 
     def setup(
@@ -1142,6 +1155,9 @@ class Gmailieer:
         if args.timeout is not None:
             self.local.config.set_timeout(args.timeout)
 
+        if args.credential_store is not None:
+            self.remote.migrate_credential_store(args.credential_store)
+
         if args.replace_slash_with_dot:
             self.local.config.set_replace_slash_with_dot(args.replace_slash_with_dot)
 
@@ -1192,6 +1208,7 @@ class Gmailieer:
         print(f"historyId .........: {self.local.state.last_historyId}")
         print(f"lastmod ...........: {self.local.state.lastmod}")
         print(f"Timeout ...........: {self.local.config.timeout:f}")
+        print(f"Credential store ..: {self.local.config.credential_store}")
         print(f"File extension ....: {self.local.config.file_extension}")
         print("Remove local messages .....:", self.local.config.remove_local_messages)
         print("Drop non existing labels...:", self.local.config.drop_non_existing_label)

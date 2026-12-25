@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING
 
 import notmuch2
 
-from .remote import Remote
+from .remote import CredentialStore, Remote
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -144,6 +144,7 @@ class Local:
         file_extension: str = ""
         local_trash_tag: str = "trash"
         translation_list_overlay: list[str]
+        credential_store: CredentialStore = CredentialStore.FILE
 
         def __init__(self, config_f: str) -> None:
             self.config_f = config_f
@@ -175,6 +176,9 @@ class Local:
             self.translation_list_overlay = self.json.get(
                 "translation_list_overlay", []
             )
+            self.credential_store = CredentialStore(
+                self.json.get("credential_store", CredentialStore.FILE.value)
+            )
 
         def write(self) -> None:
             self.json = {}
@@ -190,6 +194,7 @@ class Local:
             self.json["file_extension"] = self.file_extension
             self.json["local_trash_tag"] = self.local_trash_tag
             self.json["translation_list_overlay"] = self.translation_list_overlay
+            self.json["credential_store"] = self.credential_store.value
 
             if os.path.exists(self.config_f):
                 shutil.copyfile(self.config_f, self.config_f + ".bak")
@@ -210,6 +215,10 @@ class Local:
 
         def set_replace_slash_with_dot(self, r: bool) -> None:
             self.replace_slash_with_dot = r
+            self.write()
+
+        def set_credential_store(self, store: CredentialStore) -> None:
+            self.credential_store = store
             self.write()
 
         def set_drop_non_existing_label(self, r: bool) -> None:
