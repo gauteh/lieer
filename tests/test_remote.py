@@ -1,6 +1,9 @@
+import os
+import stat
 from typing import NoReturn
 
 import pytest
+from google.oauth2.credentials import Credentials
 
 import lieer
 
@@ -135,3 +138,23 @@ def test_refresh_with_deleted_client_explains(monkeypatch, tmp_path) -> None:
     r = lieer.Remote(g)
     with pytest.raises(lieer.Remote.GenericException, match="gmi auth -f -c"):
         r.authorize()
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_credentials_file_is_private(tmp_path, stale: bool) -> None:
+    g = MockRemoteGmi()
+    r = lieer.Remote(g)
+    path = str(tmp_path / ".credentials.gmailieer.json")
+
+    old_umask = os.umask(0o022)
+    try:
+        if stale:
+            # left behind by an interrupted run
+            with open(path + ".new", "w"):
+                pass
+            os.chmod(path + ".new", 0o644)
+        r.__store_credentials__(path, Credentials(token=None))
+    finally:
+        os.umask(old_umask)
+
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600

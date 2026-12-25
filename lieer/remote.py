@@ -523,7 +523,12 @@ class Remote:
         """
         Store valid credentials in json format
         """
-        with open(path + ".new", "w") as storage:
+        # Create with restrictive permissions: this holds a refresh token.
+        # os.open() only applies the mode when it creates the file, so also
+        # fix up a stale ".new" left behind by an interrupted run.
+        fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w") as storage:
             try:
                 storage.write(credentials.to_json())
             except AttributeError:
