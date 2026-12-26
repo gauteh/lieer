@@ -128,6 +128,31 @@ by using `push -f`.
 
 See below for more [caveats](#caveats).
 
+## Recovering a corrupted state file
+
+Lieer writes `.state.gmailieer.json.bak` before replacing an existing state
+file. If `.state.gmailieer.json` is empty or fails to parse, stop any running
+`gmi` process and validate the backup before using it:
+
+```sh
+cd ~/.mail/account.gmail
+python3 -m json.tool .state.gmailieer.json.bak >/dev/null
+```
+
+If the backup is valid, preserve the damaged file and restore the backup:
+
+```sh
+mv .state.gmailieer.json .state.gmailieer.json.corrupt
+cp .state.gmailieer.json.bak .state.gmailieer.json
+gmi pull
+```
+
+The backup can be one state write behind, so the next synchronization may
+need to fetch older history or reconcile local changes. Keep the preserved
+`.corrupt` file until synchronization has completed successfully. If the
+backup is missing or invalid, keep both files and ask for help rather than
+inventing synchronization cursors.
+
 ## Sending
 
 Lieer may be used as a simple stand-in for the `sendmail` MTA. A typical configuration for a MUA send command might be:
