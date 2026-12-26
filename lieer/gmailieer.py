@@ -534,7 +534,13 @@ class Gmailieer:
                 self.vprint("push: everything is up-to-date.")
                 return
 
-            qry = f"path:{self.local.nm_relative}/** and lastmod:{self.local.state.lastmod}..{rev}"
+            # the mail directory may itself be the notmuch mail root, "path:./**" matches nothing
+            path = (
+                "**"
+                if self.local.nm_relative == "."
+                else f"{self.local.nm_relative}/**"
+            )
+            qry = f"path:{path} and lastmod:{self.local.state.lastmod}..{rev}"
 
             messages = [db.get(m.path) for m in db.messages(qry)]
 
